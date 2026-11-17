@@ -5,10 +5,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::{CENTRAL_HEADER, END_RECORD, LOCAL_HEADER, LOCAL_HEADER_LEN, ZIP64_MARK};
+use crate::{
+    CENTRAL_HEADER, CENTRAL_HEADER_LEN, END_RECORD, LOCAL_HEADER, LOCAL_HEADER_LEN, ZIP64_MARK,
+};
 
 const END_RECORD_LEN: usize = 22;
 const MAX_COMMENT_LEN: usize = 0xffff;
+const CENTRAL_LENGTHS_AT: usize = 28;
+const CENTRAL_LOCAL_OFFSET_AT: usize = 42;
 
 pub struct CentralEntry<'a> {
     pub creator_version: u16,
@@ -59,19 +63,74 @@ impl fmt::Display for ZipReadError {
 
 impl core::error::Error for ZipReadError {}
 
+/// An entry of a central directory, with the bytes of its name, extra field and comment.
+pub struct DirectoryEntry<'a> {
+    pub bytes: &'a [u8],
+    pub local_offset: u32,
+}
+
+pub struct CentralDirectory<'a> {
+    pub start: u32,
+    pub entries: Vec<DirectoryEntry<'a>>,
+    pub comment: &'a [u8],
+}
+
 pub fn read_entries(jar: &[u8]) -> Result<Vec<CentralEntry<'_>>, ZipReadError> {
-    let end = find_end_record(jar)?;
-    let mut end_fields = Fields::at(jar, end + 10)?;
+    read_central_directory(jar, 0)?
+        .entries
+        .iter()
+        .map(|entry| read_central_header(jar, &mut Fields { rest: entry.bytes }))
+        .collect()
+}
+
+/// Reads the central directory of a zip whose bytes from `tail_start` to its end are `tail`.
+pub fn read_central_directory(
+    tail: &[u8],
+    tail_start: u64,
+) -> Result<CentralDirectory<'_>, ZipReadError> {
+    let end = find_end_record(tail)?;
+    let mut end_fields = Fields::at(tail, end + 10)?;
     let count = usize::from(end_fields.u16()?);
     let _central_size = end_fields.u32()?;
-    let central_start = end_fields.u32()?;
-    if central_start == ZIP64_MARK || count == usize::from(u16::MAX) {
+    let start = end_fields.u32()?;
+    let comment_len = usize::from(end_fields.u16()?);
+    let comment = end_fields.take(comment_len)?;
+    if start == ZIP64_MARK || count == usize::from(u16::MAX) {
         return Err(ZipReadError::Zip64);
     }
-    let mut central = Fields::at(jar, to_usize(central_start))?;
-    (0..count)
-        .map(|_| read_central_header(jar, &mut central))
+    let start_in_tail = u64::from(start)
+        .checked_sub(tail_start)
+        .and_then(|at| usize::try_from(at).ok())
+        .ok_or(ZipReadError::Truncated)?;
+    let mut central = Fields::at(tail, start_in_tail)?;
+    let entries = (0..count)
+        .map(|_| read_directory_entry(&mut central))
+        .collect::<Result<_, _>>()?;
+    Ok(CentralDirectory {
+        start,
+        entries,
+        comment,
+    })
+}
+
+/// Reads entries of a central directory that follow each other up to the end of `entries`.
+pub fn read_directory_entries(entries: &[u8]) -> Result<Vec<DirectoryEntry<'_>>, ZipReadError> {
+    let mut fields = Fields { rest: entries };
+    core::iter::from_fn(|| (!fields.rest.is_empty()).then(|| read_directory_entry(&mut fields)))
         .collect()
+}
+
+fn read_directory_entry<'a>(fields: &mut Fields<'a>) -> Result<DirectoryEntry<'a>, ZipReadError> {
+    let entry = fields.rest;
+    let mut lengths = Fields::at(entry, CENTRAL_LENGTHS_AT)?;
+    let variable_len =
+        usize::from(lengths.u16()?) + usize::from(lengths.u16()?) + usize::from(lengths.u16()?);
+    let local_offset = Fields::at(entry, CENTRAL_LOCAL_OFFSET_AT)?.u32()?;
+    let bytes = fields.take(CENTRAL_HEADER_LEN + variable_len)?;
+    Ok(DirectoryEntry {
+        bytes,
+        local_offset,
+    })
 }
 
 fn find_end_record(jar: &[u8]) -> Result<usize, ZipReadError> {

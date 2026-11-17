@@ -6,9 +6,14 @@
 
 extern crate alloc;
 
+mod end_record;
 mod read;
 
-pub use crate::read::{CentralEntry, ZipReadError, read_entries};
+pub use crate::end_record::end_record;
+pub use crate::read::{
+    CentralDirectory, CentralEntry, DirectoryEntry, ZipReadError, read_central_directory,
+    read_directory_entries, read_entries,
+};
 
 pub const LOCAL_HEADER: u32 = 0x0403_4b50;
 pub const CENTRAL_HEADER: u32 = 0x0201_4b50;
