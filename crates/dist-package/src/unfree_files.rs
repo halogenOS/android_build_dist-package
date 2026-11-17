@@ -8,9 +8,10 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use blob_fixups::Fixup;
 use release::{
     GitCommit, ImagePath, InvalidText, PartitionName, RepositoryName, RepositoryPath, Source,
-    SourceIndex, StockFirmware, StockFixup, StockPackage, StockPackageAddress,
+    SourceIndex, StockFirmware, StockPackage, StockPackageAddress,
 };
 use serde::Deserialize;
 use sha256::Sha256Digest;
@@ -133,7 +134,7 @@ struct ListedFile {
     source_size: Option<u64>,
     delta: Option<PathBuf>,
     #[serde(default)]
-    fixups: Vec<StockFixup>,
+    fixups: Vec<Fixup>,
     installed_sha256: Sha256Digest,
 }
 
@@ -200,7 +201,7 @@ pub(crate) struct ListedUnfreeFile {
 pub(crate) enum TreeEdit {
     Delta(TreeDelta),
     Fixups {
-        fixups: Vec<StockFixup>,
+        fixups: Vec<Fixup>,
         source_size: u64,
     },
 }

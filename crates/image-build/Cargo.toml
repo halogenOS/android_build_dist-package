@@ -8,9 +8,9 @@ license.workspace = true
 
 [dependencies]
 app-import.workspace = true
+blob-fixups.workspace = true
 byte-io.workspace = true
 dex-import.workspace = true
-elf-needed.workspace = true
 fs-read.workspace = true
 lz4hc.workspace = true
 release.workspace = true

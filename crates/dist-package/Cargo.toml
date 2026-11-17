@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 apk-signature.workspace = true
 app-import.workspace = true
+blob-fixups.workspace = true
 byte-file.workspace = true
 byte-io.workspace = true
 clap.workspace = true

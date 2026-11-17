@@ -28,13 +28,13 @@ sha2 = "=0.11.1"
 zip = { version = "=9.2.0", default-features = false, features = ["deflate"] }
 
 apk-signature = { path = "crates/apk-signature" }
-byte-delta = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "a5fe409dde583290f4bf04c0726b378e9d533945" }
+blob-fixups = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006" }
+byte-delta = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006" }
 app-import = { path = "crates/app-import" }
 byte-file = { path = "crates/byte-file" }
 byte-io = { path = "crates/byte-io" }
 counted = { path = "crates/counted" }
 dex-import = { path = "crates/dex-import" }
-elf-needed = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "a5fe409dde583290f4bf04c0726b378e9d533945" }
 failure-text = { path = "crates/failure-text" }
 file-meta = { path = "crates/file-meta" }
 fs-read = { path = "crates/fs-read" }

@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use blob_fixups::Fixup;
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
-use crate::{Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath, StockFixup};
+use crate::{Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[serde(transparent)]
@@ -56,7 +57,7 @@ pub enum Content {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         edit: Option<Edit>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        fixups: Vec<StockFixup>,
+        fixups: Vec<Fixup>,
         sha256: Sha256Digest,
         size: u64,
     },

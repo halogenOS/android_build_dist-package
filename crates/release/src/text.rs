@@ -23,7 +23,6 @@ pub enum TextKind {
     ReleaseName,
     RepositoryName,
     GitCommit,
-    LibraryName,
     StockPackageName,
     StockPackageAddress,
     PropertyValue,
@@ -47,7 +46,6 @@ impl TextKind {
                  and not . or .."
             }
             Self::GitCommit => "be 40 lowercase hexadecimal digits",
-            Self::LibraryName => "not be empty and not contain a NUL",
             Self::StockPackageAddress => {
                 "start with https:// and a host of labels of letters, digits and - joined by \
                  dots, none starting with xn-- and the last starting with a letter, contain no \
@@ -69,7 +67,6 @@ impl fmt::Display for TextKind {
             Self::ReleaseName => "device or build name",
             Self::RepositoryName => "repository name",
             Self::GitCommit => "commit",
-            Self::LibraryName => "library name",
             Self::StockPackageName => "file name of a stock package",
             Self::StockPackageAddress => "address of a stock package",
             Self::PropertyValue => "build property value",
@@ -177,8 +174,6 @@ name_type!(GitCommit, |text| {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 });
 
-name_type!(LibraryName, is_text_without_nul);
-
 name_type!(StockPackageName, is_file_name);
 
 name_type!(StockPackageAddress, |text| {
@@ -258,10 +253,6 @@ fn is_relative_path(text: &str) -> bool {
 
 fn is_file_name(text: &str) -> bool {
     is_plain_name(text, b"._+@-")
-}
-
-fn is_text_without_nul(text: &str) -> bool {
-    !text.is_empty() && !text.contains('\0')
 }
 
 fn is_plain_name(text: &str, extra: &[u8]) -> bool {

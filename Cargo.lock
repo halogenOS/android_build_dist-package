@@ -52,6 +52,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "blob-fixups"
+version = "1.0.0"
+source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006#c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006"
+dependencies = [
+ "elf-needed",
+ "serde",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -69,7 +78,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 [[package]]
 name = "byte-delta"
 version = "1.0.0"
-source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=a5fe409dde583290f4bf04c0726b378e9d533945#a5fe409dde583290f4bf04c0726b378e9d533945"
+source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006#c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006"
 dependencies = [
  "base64",
  "serde",
@@ -231,6 +240,7 @@ version = "0.1.0"
 dependencies = [
  "apk-signature",
  "app-import",
+ "blob-fixups",
  "byte-file",
  "byte-io",
  "clap",
@@ -257,7 +267,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "elf-needed"
 version = "1.0.0"
-source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=a5fe409dde583290f4bf04c0726b378e9d533945#a5fe409dde583290f4bf04c0726b378e9d533945"
+source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006#c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006"
 
 [[package]]
 name = "equivalent"
@@ -347,9 +357,9 @@ name = "image-build"
 version = "0.1.0"
 dependencies = [
  "app-import",
+ "blob-fixups",
  "byte-io",
  "dex-import",
- "elf-needed",
  "fs-read",
  "lz4hc",
  "release",
@@ -564,6 +574,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 name = "release"
 version = "0.1.0"
 dependencies = [
+ "blob-fixups",
  "byte-delta",
  "counted",
  "pem-rfc7468",

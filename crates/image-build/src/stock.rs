@@ -5,9 +5,8 @@ use std::error::Error;
 use std::fmt;
 use std::rc::Rc;
 
+use blob_fixups::{ElfError, Fixup, make_fixups};
 use byte_io::{Body, SourceError, VecBody, read_all};
-use elf_needed::ElfError;
-use release::StockFixup;
 
 #[derive(Debug)]
 pub enum StockFixupError {
@@ -35,22 +34,12 @@ impl Error for StockFixupError {
 
 pub(crate) fn fixed_stock_file(
     stock: Rc<dyn Body>,
-    fixups: &[StockFixup],
+    fixups: &[Fixup],
 ) -> Result<Rc<dyn Body>, StockFixupError> {
     if fixups.is_empty() {
         return Ok(stock);
     }
     let file = read_all(&*stock).map_err(StockFixupError::Read)?;
-    let fixed = make_stock_fixups(file, fixups).map_err(StockFixupError::Fixup)?;
+    let fixed = make_fixups(file, fixups).map_err(StockFixupError::Fixup)?;
     Ok(Rc::new(VecBody::new(fixed)))
-}
-
-fn make_stock_fixups(elf: Vec<u8>, fixups: &[StockFixup]) -> Result<Vec<u8>, ElfError> {
-    fixups.iter().try_fold(elf, |elf, fixup| match fixup {
-        StockFixup::ReplaceNeeded { from, to } => {
-            elf_needed::replace_needed(&elf, from.as_str(), to.as_str())
-        }
-        StockFixup::AddNeeded { library } => elf_needed::add_needed(&elf, library.as_str()),
-        StockFixup::SetSoname { soname } => elf_needed::set_soname(&elf, soname.as_str()),
-    })
 }

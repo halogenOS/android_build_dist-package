@@ -33,10 +33,10 @@ pub use release::{
     BuiltImage, ContentFault, Image, Release, ReleaseParts, RequiredVariable, Requirement, Source,
     Step, UnknownVariable, WrittenImage, payload_images,
 };
-pub use stock::{StockFirmware, StockFixup, StockPackage};
+pub use stock::{StockFirmware, StockPackage};
 pub use store::{BuiltImageFiles, BuiltImageStores, FileStore, StoredFile};
 pub use text::{
-    GitCommit, ImagePath, InvalidText, LibraryName, OtaCertificate, PartitionName, PropertyValue,
-    ReleaseName, RepositoryName, RepositoryPath, StockPackageAddress, StockPackageName,
-    SuperGroupName, TextKind,
+    GitCommit, ImagePath, InvalidText, OtaCertificate, PartitionName, PropertyValue, ReleaseName,
+    RepositoryName, RepositoryPath, StockPackageAddress, StockPackageName, SuperGroupName,
+    TextKind,
 };

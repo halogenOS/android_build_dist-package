@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
-use crate::{LibraryName, StockPackageAddress, StockPackageName};
+use crate::{StockPackageAddress, StockPackageName};
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -30,14 +30,6 @@ pub struct StockPackage {
     pub address: StockPackageAddress,
     pub sha256: Sha256Digest,
     pub size: u64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
-pub enum StockFixup {
-    ReplaceNeeded { from: LibraryName, to: LibraryName },
-    AddNeeded { library: LibraryName },
-    SetSoname { soname: LibraryName },
 }
 
 #[cfg(test)]
