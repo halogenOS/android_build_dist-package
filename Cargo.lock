@@ -245,6 +245,7 @@ dependencies = [
  "sha256",
  "sparse-image",
  "zip",
+ "zip-records",
 ]
 
 [[package]]
@@ -355,6 +356,7 @@ dependencies = [
  "serde_json",
  "sha256",
  "sparse-image",
+ "zip-records",
 ]
 
 [[package]]

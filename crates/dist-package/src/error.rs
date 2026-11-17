@@ -15,6 +15,7 @@ use fs_read::FsReadError;
 use image_build::ImageBuildError;
 use release::{InvalidText, PartitionName, ReleaseError, SuperGroupName};
 use sparse_image::{SparseImageError, SparseWriteError};
+use zip_records::ZipReadError;
 
 use crate::image_contents::UnfreeCopy;
 use crate::image_file_fault::ImageFileFault;
@@ -70,6 +71,7 @@ impl fmt::Display for BuildFileFault {
 pub(crate) enum ChangeCause {
     LfsPointer,
     NotSigned(SplitError),
+    SignedDirectory(ZipReadError),
     StartDiffers {
         offset: u64,
         signapk: SignapkDifference,
@@ -83,6 +85,10 @@ impl fmt::Display for ChangeCause {
         match self {
             Self::LfsPointer => f.write_str("the file of the source is a Git LFS pointer"),
             Self::NotSigned(source) => write!(f, "no signature can be cut off: {source}"),
+            Self::SignedDirectory(source) => write!(
+                f,
+                "the central directory of the signed file cannot be read: {source}"
+            ),
             Self::StartDiffers { offset, signapk } => write!(
                 f,
                 "the bytes before the signature at offset {offset} are neither the start of the \

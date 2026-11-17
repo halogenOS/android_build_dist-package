@@ -11,7 +11,7 @@ use lz4hc::CompressError;
 use release::ImagePath;
 use sparse_image::SparseImageError;
 
-use crate::{AppImportApkError, DeltaError, DexImportJarError, StockFixupError};
+use crate::{AppImportApkError, DeltaError, DexImportJarError, SignatureCutError, StockFixupError};
 
 #[derive(Debug)]
 pub enum ImageBuildError {
@@ -26,6 +26,10 @@ pub enum ImageBuildError {
     AppImport {
         path: ImagePath,
         source: AppImportApkError,
+    },
+    SignatureCut {
+        path: ImagePath,
+        source: SignatureCutError,
     },
     Edit {
         path: ImagePath,
@@ -78,6 +82,7 @@ impl fmt::Display for ImageBuildError {
             Self::StockFixup { path, source } => write!(f, "the file of {path}: {source}"),
             Self::DexImport { path, source } => write!(f, "the file of {path}: {source}"),
             Self::AppImport { path, source } => write!(f, "the file of {path}: {source}"),
+            Self::SignatureCut { path, source } => write!(f, "the file of {path}: {source}"),
             Self::Edit { path, source } => write!(f, "the file of {path}: {source}"),
             Self::SparseHeaders(source) => write!(
                 f,
@@ -144,6 +149,7 @@ impl Error for ImageBuildError {
             Self::StockFixup { source, .. } => Some(source),
             Self::DexImport { source, .. } => Some(source),
             Self::AppImport { source, .. } => Some(source),
+            Self::SignatureCut { source, .. } => Some(source),
             Self::Edit { source, .. } => Some(source),
             Self::SparseHeaders(source) => Some(source),
             Self::OpenImage(source) | Self::StoredFile { source, .. } => Some(source),

@@ -65,20 +65,49 @@ pub enum Content {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SourceChange {
-    SignatureCut { offset: u64, signature: Signature },
-    DexImport { size: u64 },
-    AppImport { offset: u64, signature: Signature },
+    SignatureCut {
+        offset: u64,
+        size: u64,
+        signature: ApkSignature,
+    },
+    DexImport {
+        size: u64,
+    },
+    AppImport {
+        offset: u64,
+        size: u64,
+        signature: ApkSignature,
+    },
 }
 
 impl SourceChange {
     #[must_use]
     pub fn size(&self) -> u64 {
         match self {
-            Self::SignatureCut { offset, signature } | Self::AppImport { offset, signature } => {
-                offset + signature.as_bytes().len() as u64
-            }
-            Self::DexImport { size } => *size,
+            Self::SignatureCut { size, .. }
+            | Self::DexImport { size }
+            | Self::AppImport { size, .. } => *size,
         }
+    }
+}
+
+/// The bytes that the signing of an APK wrote. The entries of the APK before `offset` and their
+/// entries of the central directory come from the source.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApkSignature {
+    /// The records that the signer added and the APK signing block, from `offset` to the central
+    /// directory.
+    pub records_and_block: Signature,
+    /// The entries of the central directory for the records that the signer added.
+    pub signer_directory_entries: Base64Bytes,
+}
+
+impl ApkSignature {
+    #[must_use]
+    pub fn written_len(&self) -> u64 {
+        (self.records_and_block.as_bytes().len() + self.signer_directory_entries.as_bytes().len())
+            as u64
     }
 }
 

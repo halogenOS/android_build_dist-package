@@ -17,7 +17,8 @@ mod text;
 
 pub use byte_delta::{Base64Bytes, Base64BytesError, DeltaFault, DeltaPiece, DeltaPieces};
 pub use content::{
-    Content, EmptySignature, FetchedFile, Origin, Signature, SourceBlob, SourceChange, SourceIndex,
+    ApkSignature, Content, EmptySignature, FetchedFile, Origin, Signature, SourceBlob,
+    SourceChange, SourceIndex,
 };
 pub use delta::{Delta, Edit};
 pub use error::ReleaseError;

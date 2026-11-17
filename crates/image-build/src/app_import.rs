@@ -7,14 +7,15 @@ use std::rc::Rc;
 
 use app_import::{AppImportError, signed_apk_entries};
 use byte_io::{Body, SourceError, VecBody, read_all};
-use release::Signature;
+use release::ApkSignature;
 
-use crate::signed::SignedBody;
+use crate::signed::{SignatureError, signed_apk_tail};
 
 #[derive(Debug)]
 pub enum AppImportApkError {
     Read(SourceError),
     Copy(AppImportError),
+    Signature(SignatureError),
 }
 
 impl fmt::Display for AppImportApkError {
@@ -22,6 +23,9 @@ impl fmt::Display for AppImportApkError {
         match self {
             Self::Read(source) => write!(f, "the APK of the source cannot be read: {source}"),
             Self::Copy(source) => write!(f, "the APK of the source cannot be signed: {source}"),
+            Self::Signature(source) => {
+                write!(f, "the signature cannot be added to the APK: {source}")
+            }
         }
     }
 }
@@ -31,19 +35,23 @@ impl Error for AppImportApkError {
         match self {
             Self::Read(source) => Some(source),
             Self::Copy(source) => Some(source),
+            Self::Signature(source) => Some(source),
         }
     }
 }
 
 pub(crate) fn installed_apk(
     apk: &dyn Body,
-    signature: &Signature,
+    signature: &ApkSignature,
 ) -> Result<Rc<dyn Body>, AppImportApkError> {
     let bytes = read_all(apk).map_err(AppImportApkError::Read)?;
     let entries = signed_apk_entries(&bytes).map_err(AppImportApkError::Copy)?;
-    Ok(Rc::new(SignedBody {
-        offset: entries.len() as u64,
-        blob: Rc::new(VecBody::new(entries)),
-        signature: signature.as_bytes().to_vec(),
-    }))
+    let tail = signed_apk_tail(
+        entries.records.len() as u64,
+        &entries.directory,
+        signature,
+        &[],
+    )
+    .map_err(AppImportApkError::Signature)?;
+    Ok(Rc::new(VecBody::new([entries.records, tail].concat())))
 }

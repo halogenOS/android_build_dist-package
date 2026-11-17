@@ -33,6 +33,7 @@ pub use crate::delta::DeltaError;
 pub use crate::dex_import::DexImportJarError;
 pub use crate::error::ImageBuildError;
 pub use crate::masked::{MaskedImage, mask_unfree_data};
+pub use crate::signed::{SignatureCutError, SignatureError};
 pub use crate::stock::StockFixupError;
 
 pub struct FileToFill<'a> {

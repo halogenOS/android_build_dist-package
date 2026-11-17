@@ -403,9 +403,8 @@ fn content_lengths(content: &Content) -> impl Iterator<Item = u64> {
 
 fn change_length(change: &SourceChange) -> u64 {
     match change {
-        SourceChange::SignatureCut { signature, .. } => signature.as_bytes().len() as u64,
-        SourceChange::DexImport { size } => *size,
-        SourceChange::AppImport { offset, signature } => offset + signature.as_bytes().len() as u64,
+        SourceChange::SignatureCut { signature, .. } => signature.written_len(),
+        SourceChange::DexImport { size } | SourceChange::AppImport { size, .. } => *size,
     }
 }
 

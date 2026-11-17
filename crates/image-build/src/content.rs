@@ -9,7 +9,7 @@ use release::{Content, ImagePath, SourceChange};
 use crate::app_import::installed_apk;
 use crate::delta::edited_file;
 use crate::dex_import::installed_jar;
-use crate::signed::SignedBody;
+use crate::signed::signed_apk;
 use crate::stock::fixed_stock_file;
 use crate::{FileToFill, ImageBuildError};
 
@@ -41,11 +41,12 @@ fn changed_file(
     path: &ImagePath,
 ) -> Result<Rc<dyn Body>, ImageBuildError> {
     match change {
-        SourceChange::SignatureCut { offset, signature } => Ok(Rc::new(SignedBody {
-            blob: file,
-            offset: *offset,
-            signature: signature.as_bytes().to_vec(),
-        })),
+        SourceChange::SignatureCut {
+            offset, signature, ..
+        } => signed_apk(file, *offset, signature).map_err(|source| ImageBuildError::SignatureCut {
+            path: path.clone(),
+            source,
+        }),
         SourceChange::DexImport { .. } => {
             installed_jar(&*file).map_err(|source| ImageBuildError::DexImport {
                 path: path.clone(),

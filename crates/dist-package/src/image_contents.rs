@@ -10,14 +10,15 @@ use std::{fmt, io};
 use apk_signature::split_signature;
 use app_import::signed_apk_entries;
 use byte_file::PathSource;
-use byte_io::{Body, ByteSource, Scratch, SourceBody, read_all};
+use byte_io::{Body, ByteSource, Scratch, SourceBody, read_all, to_index};
 use dex_import::installed_dex_import_jar;
 use fs_read::Entry;
 use release::{
-    Content, Delta, DeltaPieces, Edit, ImagePath, LFS_POINTER_START, PartitionName, ReleaseFile,
-    RepositoryPath, Signature, SourceBlob, SourceChange,
+    ApkSignature, Base64Bytes, Content, Delta, DeltaPieces, Edit, ImagePath, LFS_POINTER_START,
+    PartitionName, ReleaseFile, RepositoryPath, Signature, SourceBlob, SourceChange,
 };
 use sha256::Sha256Digest;
+use zip_records::read_central_directory;
 
 use crate::dist_folder::DistFolder;
 use crate::error::{ChangeCause, CommandError, SignapkDifference};
@@ -153,7 +154,7 @@ pub(crate) fn describe_image(
 
 fn signapk_difference(blob: &[u8], start: &[u8]) -> Option<SignapkDifference> {
     let entries = match signed_apk_entries(blob) {
-        Ok(entries) => entries,
+        Ok(entries) => entries.records,
         Err(source) => return Some(SignapkDifference::Unmade(source)),
     };
     let at = entries
@@ -381,25 +382,53 @@ impl ReadImageFile {
         if Sha256Digest::of(&installed) != self.sha256 {
             return Err(ChangeCause::DexImportDiffers);
         }
-        Ok(SourceChange::DexImport {
-            size: u64::try_from(self.bytes.len())
-                .expect("a file read into memory has fewer than 2^64 bytes"),
-        })
+        Ok(SourceChange::DexImport { size: self.size() })
     }
 
     fn signed_change(&self, blob: &[u8]) -> Result<SourceChange, ChangeCause> {
         let part = split_signature(&self.bytes).map_err(ChangeCause::NotSigned)?;
         let start = &self.bytes[..self.bytes.len() - part.bytes.len()];
         let offset = part.offset;
-        let signature = Signature::new(part.bytes.to_vec()).expect(
-            "a signature part starts at a record or at the signing block, never at the end",
-        );
+        let size = self.size();
+        let signature = apk_signature(part.bytes, offset)?;
         if blob.starts_with(start) {
-            return Ok(SourceChange::SignatureCut { offset, signature });
+            return Ok(SourceChange::SignatureCut {
+                offset,
+                size,
+                signature,
+            });
         }
         match signapk_difference(blob, start) {
-            None => Ok(SourceChange::AppImport { offset, signature }),
+            None => Ok(SourceChange::AppImport {
+                offset,
+                size,
+                signature,
+            }),
             Some(signapk) => Err(ChangeCause::StartDiffers { offset, signapk }),
         }
     }
+
+    fn size(&self) -> u64 {
+        u64::try_from(self.bytes.len()).expect("a file read into memory has fewer than 2^64 bytes")
+    }
+}
+
+/// The bytes that the signer wrote into an APK whose bytes from `offset` to its end are `tail`.
+fn apk_signature(tail: &[u8], offset: u64) -> Result<ApkSignature, ChangeCause> {
+    let directory = read_central_directory(tail, offset).map_err(ChangeCause::SignedDirectory)?;
+    let records_and_block = &tail[..to_index(u64::from(directory.start) - offset)];
+    let signer_directory_entries = directory
+        .entries
+        .iter()
+        .filter(|entry| u64::from(entry.local_offset) >= offset)
+        .flat_map(|entry| entry.bytes)
+        .copied()
+        .collect();
+    Ok(ApkSignature {
+        records_and_block: Signature::new(records_and_block.to_vec()).expect(
+            "a signature part starts at a record or at the signing block, never at the central \
+             directory",
+        ),
+        signer_directory_entries: Base64Bytes::new(signer_directory_entries),
+    })
 }

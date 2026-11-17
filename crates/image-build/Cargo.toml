@@ -17,6 +17,7 @@ release.workspace = true
 serde_json.workspace = true
 sha256.workspace = true
 sparse-image.workspace = true
+zip-records.workspace = true
 
 [dev-dependencies]
 fs-read = { workspace = true, features = ["testing"] }
