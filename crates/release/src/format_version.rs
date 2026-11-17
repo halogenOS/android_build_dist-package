@@ -1,24 +1,27 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::ReleaseError;
+use crate::v1::ReleasePartsV1;
+use crate::{ReleaseError, ReleaseParts};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(try_from = "u32", into = "u32")]
 pub enum FormatVersion {
     V1,
+    /// Lists every public source in one list: git repositories, OTA packages and image archives.
+    V2,
 }
 
 impl FormatVersion {
-    pub const LATEST: Self = Self::V1;
+    pub const LATEST: Self = Self::V2;
 
     #[must_use]
     pub fn number(self) -> u32 {
         match self {
             Self::V1 => 1,
+            Self::V2 => 2,
         }
     }
 }
@@ -27,7 +30,7 @@ impl TryFrom<u32> for FormatVersion {
     type Error = ReleaseError;
 
     fn try_from(number: u32) -> Result<Self, Self::Error> {
-        [Self::V1]
+        [Self::V1, Self::V2]
             .into_iter()
             .find(|version| version.number() == number)
             .ok_or(ReleaseError::UnsupportedFormat { found: number })
@@ -45,8 +48,12 @@ struct FormatProbe {
     format: u32,
 }
 
-pub(crate) fn read_document<T: DeserializeOwned>(text: &str) -> Result<T, ReleaseError> {
+/// The release that `text` describes, in the model of the latest format.
+pub(crate) fn read_release_parts(text: &str) -> Result<ReleaseParts, ReleaseError> {
     let probe: FormatProbe = serde_json::from_str(text).map_err(ReleaseError::Json)?;
-    let _readable = FormatVersion::try_from(probe.format)?;
-    serde_json::from_str(text).map_err(ReleaseError::Json)
+    match FormatVersion::try_from(probe.format)? {
+        FormatVersion::V1 => serde_json::from_str::<ReleasePartsV1>(text).map(ReleaseParts::from),
+        FormatVersion::V2 => serde_json::from_str(text),
+    }
+    .map_err(ReleaseError::Json)
 }

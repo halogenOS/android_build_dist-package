@@ -10,8 +10,8 @@ use std::str::FromStr;
 
 use blob_fixups::Fixup;
 use release::{
-    GitCommit, ImagePath, InvalidText, PartitionName, RepositoryName, RepositoryPath, Source,
-    SourceIndex, StockFirmware, StockPackage, StockPackageAddress,
+    GitCommit, GitRepository, ImagePath, InvalidText, PartitionName, RepositoryName,
+    RepositoryPath, Source, SourceIndex, StockPackage, StockPackageAddress,
 };
 use serde::Deserialize;
 use sha256::Sha256Digest;
@@ -26,6 +26,7 @@ const GITHUB_ADDRESS: &str = "https://github.com/";
 
 const CLONE_ADDRESS_SUFFIX: &str = ".git";
 
+/// The partition whose image is the root of the phone, so a path in it is the path on the phone.
 const ROOT_PARTITION: &str = "system";
 
 const IMAGE_FILE_SUFFIX: &str = ".img";
@@ -145,6 +146,20 @@ pub(crate) enum UnfreeLocation {
 }
 
 impl UnfreeLocation {
+    /// The location in a stock firmware that `source_path` names: a path on the phone without a
+    /// leading slash, or a partition name alone for the whole image of the partition.
+    fn in_stock_firmware(source_path: &str) -> Result<Self, InvalidText> {
+        let Some((partition, path)) = source_path.split_once('/') else {
+            return Ok(Self::WholeImage(PartitionName::from_str(source_path)?));
+        };
+        let partition = PartitionName::from_str(partition)?;
+        let path = match partition.as_str() {
+            ROOT_PARTITION => source_path,
+            _ => path,
+        };
+        Ok(Self::InImage(partition, ImagePath::from_str(path)?))
+    }
+
     fn read(partition: &str, path: &str) -> Result<Self, InvalidText> {
         match (partition.strip_suffix(IMAGE_FILE_SUFFIX), path) {
             (Some(image_partition), "") => {
@@ -167,26 +182,31 @@ impl fmt::Display for UnfreeLocation {
     }
 }
 
-#[derive(Clone, Copy)]
-enum SourceKind {
-    Git(SourceIndex),
-    Archive,
-}
-
 pub(crate) enum UnfreeOrigin {
     Git {
         source: SourceIndex,
         path: RepositoryPath,
     },
     Stock {
+        source: SourceIndex,
         partition: PartitionName,
         path: ImagePath,
     },
 }
 
+pub(crate) enum UnfreeImageOrigin {
+    Git {
+        source: SourceIndex,
+        path: RepositoryPath,
+    },
+    Stock {
+        source: SourceIndex,
+        partition: PartitionName,
+    },
+}
+
 pub(crate) struct UnfreeImage {
-    pub source: SourceIndex,
-    pub path: RepositoryPath,
+    pub origin: UnfreeImageOrigin,
     pub source_sha256: Sha256Digest,
 }
 
@@ -213,7 +233,6 @@ pub(crate) struct TreeDelta {
 
 pub(crate) struct UnfreeFiles {
     sources: Vec<Source>,
-    stock_firmware: Option<StockFirmware>,
     files: BTreeMap<(PartitionName, ImagePath), ListedUnfreeFile>,
     images: BTreeMap<PartitionName, UnfreeImage>,
 }
@@ -244,46 +263,35 @@ impl UnfreeFiles {
             }
         }
         let mut sources = Vec::new();
-        let mut stock_firmware = None;
-        let mut kinds = BTreeMap::new();
+        let mut indexes = BTreeMap::new();
         for (name, source) in by_name {
-            let kind = match (source.git, source.archive, source.image_archive) {
+            sources.push(match (source.git, source.archive, source.image_archive) {
                 (Some(git), None, None) => {
                     let GitHubRepository(repository) = GitHubRepository::try_from(git.url)
                         .map_err(|NotGitHubRepository(url)| UnfreeFilesError::NotGitHub {
                             name: name.clone(),
                             url,
                         })?;
-                    sources.push(Source {
+                    Source::Git(GitRepository {
                         repository,
                         commit: git.commit,
-                    });
-                    SourceKind::Git(SourceIndex(sources.len() - 1))
+                    })
                 }
-                (None, Some(archive), None) => set_firmware(
-                    &mut stock_firmware,
-                    StockFirmware::OtaPackage(archive.into()),
-                    &name,
-                )?,
-                (None, None, Some(images)) => set_firmware(
-                    &mut stock_firmware,
-                    StockFirmware::ImageArchive {
-                        parts: images.parts.into_iter().map(StockPackage::from).collect(),
-                    },
-                    &name,
-                )?,
+                (None, Some(archive), None) => Source::OtaPackage(archive.into()),
+                (None, None, Some(images)) => Source::ImageArchive {
+                    parts: images.parts.into_iter().map(StockPackage::from).collect(),
+                },
                 _ => return Err(UnfreeFilesError::SourceKind { name }),
-            };
-            let _first_of_name = kinds.insert(name, kind);
+            });
+            let _first_of_name = indexes.insert(name, SourceIndex(sources.len() - 1));
         }
         let mut files = Self {
             sources,
-            stock_firmware,
             files: BTreeMap::new(),
             images: BTreeMap::new(),
         };
         for listed in listed_files {
-            let kind = kinds.get(&listed.source).copied().ok_or_else(|| {
+            let source = indexes.get(&listed.source).copied().ok_or_else(|| {
                 UnfreeFilesError::UnknownSource {
                     name: listed.source.clone(),
                 }
@@ -298,10 +306,10 @@ impl UnfreeFiles {
                 })?;
             match location {
                 UnfreeLocation::InImage(partition, path) => {
-                    files.add_file(partition, path, kind, listed)?;
+                    files.add_file(partition, path, source, listed)?;
                 }
                 UnfreeLocation::WholeImage(partition) => {
-                    files.add_image(partition, &kind, listed)?;
+                    files.add_image(partition, source, listed)?;
                 }
             }
         }
@@ -312,23 +320,28 @@ impl UnfreeFiles {
         &mut self,
         partition: PartitionName,
         path: ImagePath,
-        kind: SourceKind,
+        source: SourceIndex,
         listed: ListedFile,
     ) -> Result<(), UnfreeFilesError> {
-        let origin = match kind {
-            SourceKind::Git(source) => UnfreeOrigin::Git {
+        let origin = match &self.sources[source.0] {
+            Source::Git(_) => UnfreeOrigin::Git {
                 source,
                 path: listed.source_path,
             },
-            SourceKind::Archive => {
-                let (partition, path) =
-                    image_location(listed.source_path.as_str()).map_err(|source| {
-                        UnfreeFilesError::StockPath {
-                            path: listed.source_path.clone(),
-                            source,
-                        }
-                    })?;
-                UnfreeOrigin::Stock { partition, path }
+            Source::OtaPackage(_) | Source::ImageArchive { .. } => {
+                match stock_location(&listed.source_path)? {
+                    UnfreeLocation::InImage(partition, path) => UnfreeOrigin::Stock {
+                        source,
+                        partition,
+                        path,
+                    },
+                    UnfreeLocation::WholeImage(_) => {
+                        return Err(UnfreeFilesError::StockFileIsWholeImage {
+                            tree: listed.tree,
+                            path: listed.source_path,
+                        });
+                    }
+                }
             }
         };
         let edit = match (listed.delta, listed.fixups.is_empty(), listed.source_size) {
@@ -371,18 +384,35 @@ impl UnfreeFiles {
     fn add_image(
         &mut self,
         partition: PartitionName,
-        kind: &SourceKind,
+        source: SourceIndex,
         listed: ListedFile,
     ) -> Result<(), UnfreeFilesError> {
-        let &SourceKind::Git(source) = kind else {
-            return Err(UnfreeFilesError::ImageFromArchive {
-                partition,
-                name: listed.source,
-            });
+        let origin = match &self.sources[source.0] {
+            Source::Git(_) => UnfreeImageOrigin::Git {
+                source,
+                path: listed.source_path,
+            },
+            Source::ImageArchive { .. } => match stock_location(&listed.source_path)? {
+                UnfreeLocation::WholeImage(stock_partition) => UnfreeImageOrigin::Stock {
+                    source,
+                    partition: stock_partition,
+                },
+                UnfreeLocation::InImage(..) => {
+                    return Err(UnfreeFilesError::ImageInsideImage {
+                        partition,
+                        path: listed.source_path,
+                    });
+                }
+            },
+            Source::OtaPackage(_) => {
+                return Err(UnfreeFilesError::ImageFromOtaPackage {
+                    partition,
+                    name: listed.source,
+                });
+            }
         };
         let image = UnfreeImage {
-            source,
-            path: listed.source_path,
+            origin,
             source_sha256: listed.source_sha256,
         };
         match self.images.entry(partition) {
@@ -398,10 +428,6 @@ impl UnfreeFiles {
 
     pub(crate) fn sources(&self) -> &[Source] {
         &self.sources
-    }
-
-    pub(crate) fn stock_firmware(&self) -> Option<&StockFirmware> {
-        self.stock_firmware.as_ref()
     }
 
     pub(crate) fn take(
@@ -445,9 +471,6 @@ pub(crate) enum UnfreeFilesError {
         name: String,
         url: String,
     },
-    SeveralArchives {
-        name: String,
-    },
     UnknownSource {
         name: String,
     },
@@ -466,7 +489,15 @@ pub(crate) enum UnfreeFilesError {
         path: RepositoryPath,
         source: InvalidText,
     },
-    ImageFromArchive {
+    StockFileIsWholeImage {
+        tree: PathBuf,
+        path: RepositoryPath,
+    },
+    ImageInsideImage {
+        partition: PartitionName,
+        path: RepositoryPath,
+    },
+    ImageFromOtaPackage {
         partition: PartitionName,
         name: String,
     },
@@ -497,10 +528,7 @@ impl UnfreeFilesError {
             Self::NotGitHub { .. } => {
                 "Declare the public_source as a repository on GitHub, then build again."
             }
-            Self::SeveralArchives { .. } => {
-                "List files from one archive source only, then build again."
-            }
-            Self::StockPath { .. } => {
+            Self::StockPath { .. } | Self::StockFileIsWholeImage { .. } => {
                 "Give each file of the archive source its path inside the stock firmware, starting \
                  with its partition, then build again."
             }
@@ -508,8 +536,13 @@ impl UnfreeFilesError {
                 "List each unfree file by its partition and its path in the image, and each radio \
                  file by the name <partition>.img with an empty path, then build again."
             }
-            Self::ImageFromArchive { .. } => {
-                "Declare the public_source of the radio file as a git repository, then build again."
+            Self::ImageInsideImage { .. } => {
+                "Name the image of the radio file in the image archive by its partition alone, \
+                 then build again."
+            }
+            Self::ImageFromOtaPackage { .. } => {
+                "Declare the public_source of the radio file as a git repository or an image \
+                 archive, then build again."
             }
             Self::ImageDiffers { .. } => {
                 "Declare a public_source that has the radio file installed by the build, then \
@@ -551,11 +584,6 @@ impl fmt::Display for UnfreeFilesError {
                  {GITHUB_ADDRESS}ORGANIZATION/NAME without {CLONE_ADDRESS_SUFFIX}, and the page \
                  fetches files only from repositories on GitHub"
             ),
-            Self::SeveralArchives { name } => write!(
-                f,
-                "the source {name} is a second archive, and a dist package reads one stock \
-                 firmware at most"
-            ),
             Self::UnknownSource { name } => write!(f, "it lists no source {name}"),
             Self::EditWithoutSourceSize { tree } => write!(
                 f,
@@ -576,10 +604,22 @@ impl fmt::Display for UnfreeFilesError {
             Self::StockPath { path, source } => {
                 write!(f, "the stock firmware path {path}: {source}")
             }
-            Self::ImageFromArchive { partition, name } => write!(
+            Self::StockFileIsWholeImage { tree, path } => write!(
                 f,
-                "the whole {partition} image comes from the archive source {name}, and the page \
-                 reads only files inside the images of a stock firmware"
+                "{} comes from {path} of a stock firmware, which names a whole partition image \
+                 and not a file inside one",
+                tree.display()
+            ),
+            Self::ImageInsideImage { partition, path } => write!(
+                f,
+                "the whole {partition} image comes from {path}, a file inside an image of the \
+                 image archive, and a radio file comes from the whole image that its partition \
+                 alone names"
+            ),
+            Self::ImageFromOtaPackage { partition, name } => write!(
+                f,
+                "the whole {partition} image comes from the OTA package {name}, and the page \
+                 reads whole images only from a git repository or an image archive"
             ),
             Self::DuplicateFile { location } => write!(f, "it lists {location} twice"),
             Self::ImageDiffers {
@@ -615,11 +655,12 @@ impl Error for UnfreeFilesError {
             Self::DuplicateSource { .. }
             | Self::SourceKind { .. }
             | Self::NotGitHub { .. }
-            | Self::SeveralArchives { .. }
             | Self::UnknownSource { .. }
             | Self::EditWithoutSourceSize { .. }
             | Self::FixupsNotMadeByPage { .. }
-            | Self::ImageFromArchive { .. }
+            | Self::StockFileIsWholeImage { .. }
+            | Self::ImageInsideImage { .. }
+            | Self::ImageFromOtaPackage { .. }
             | Self::DuplicateFile { .. }
             | Self::ImageDiffers { .. }
             | Self::NotInImage { .. } => None,
@@ -627,25 +668,11 @@ impl Error for UnfreeFilesError {
     }
 }
 
-fn set_firmware(
-    stock_firmware: &mut Option<StockFirmware>,
-    firmware: StockFirmware,
-    name: &str,
-) -> Result<SourceKind, UnfreeFilesError> {
-    match stock_firmware.replace(firmware) {
-        None => Ok(SourceKind::Archive),
-        Some(_) => Err(UnfreeFilesError::SeveralArchives {
-            name: name.to_owned(),
-        }),
-    }
-}
-
-fn image_location(device_path: &str) -> Result<(PartitionName, ImagePath), InvalidText> {
-    let (mount_point, rest) = device_path.split_once('/').unwrap_or((device_path, ""));
-    let partition = PartitionName::from_str(mount_point)?;
-    let path = match partition.as_str() {
-        ROOT_PARTITION => device_path,
-        _ => rest,
-    };
-    Ok((partition, ImagePath::from_str(path)?))
+fn stock_location(source_path: &RepositoryPath) -> Result<UnfreeLocation, UnfreeFilesError> {
+    UnfreeLocation::in_stock_firmware(source_path.as_str()).map_err(|source| {
+        UnfreeFilesError::StockPath {
+            path: source_path.clone(),
+            source,
+        }
+    })
 }

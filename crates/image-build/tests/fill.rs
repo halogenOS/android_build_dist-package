@@ -171,6 +171,7 @@ fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
         .find(|(path, ..)| path.as_str() == "short.txt");
     let (_, content, fetched) = short.unwrap();
     *content = Content::Stock {
+        source: SourceIndex(1),
         partition: PartitionName::from_str("vendor").unwrap(),
         path: ImagePath::from_str("etc/short.txt").unwrap(),
         stock_sha256: Sha256Digest::of(&stock),

@@ -248,7 +248,12 @@ impl ImageFile<'_> {
             UnfreeOrigin::Stock { .. } if built => {
                 return Err(self.fault(ImageFileFault::StockChanged { tree: listed.tree }));
             }
-            UnfreeOrigin::Stock { partition, path } => Content::Stock {
+            UnfreeOrigin::Stock {
+                source,
+                partition,
+                path,
+            } => Content::Stock {
+                source,
                 partition,
                 path,
                 stock_sha256: listed.source_sha256,

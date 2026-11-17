@@ -11,9 +11,11 @@ mod layout;
 mod lfs;
 mod package;
 mod release;
+mod source;
 mod stock;
 mod store;
 mod text;
+mod v1;
 
 pub use byte_delta::{Base64Bytes, Base64BytesError, DeltaFault, DeltaPiece, DeltaPieces};
 pub use content::{
@@ -30,10 +32,11 @@ pub use package::{
     PackageFacts, PackageSignatures, PartitionBuild, Postinstall, SuperGroup, SuperPartition,
 };
 pub use release::{
-    BuiltImage, ContentFault, Image, Release, ReleaseParts, RequiredVariable, Requirement, Source,
-    Step, UnknownVariable, WrittenImage, payload_images,
+    BuiltImage, ContentFault, Image, Release, ReleaseParts, RequiredVariable, Requirement,
+    SourceFault, Step, UnknownVariable, WrittenImage, payload_images,
 };
-pub use stock::{StockFirmware, StockPackage};
+pub use source::{GitRepository, Source, SourceUse};
+pub use stock::StockPackage;
 pub use store::{BuiltImageFiles, BuiltImageStores, FileStore, StoredFile};
 pub use text::{
     GitCommit, ImagePath, InvalidText, OtaCertificate, PartitionName, PropertyValue, ReleaseName,

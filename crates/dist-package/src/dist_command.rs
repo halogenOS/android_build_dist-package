@@ -26,7 +26,7 @@ use crate::image_contents::{ImageContents, check_ours_free, describe_image};
 use crate::raw_image::RawImage;
 use crate::signed_package::SignedPackage;
 use crate::target_files::TargetFiles;
-use crate::unfree_files::{UnfreeFiles, UnfreeFilesError, UnfreeImage};
+use crate::unfree_files::{UnfreeFiles, UnfreeFilesError, UnfreeImage, UnfreeImageOrigin};
 
 pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandError> {
     let target = TargetFiles::read(&args.target_files)?;
@@ -87,13 +87,12 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
                 source,
             })?;
 
-    let mut parts = ReleaseParts {
+    let parts = ReleaseParts {
         format: FormatVersion::LATEST,
         device: args.device.clone(),
         build: target.release_name.clone(),
         requirements: target.requirements.clone(),
         sources: unfree.sources().to_vec(),
-        stock_firmware: None,
         images: images
             .into_iter()
             .map(|(partition, released)| (partition, released.image))
@@ -101,9 +100,6 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
         install,
         package,
     };
-    if parts.has_stock_content() {
-        parts.stock_firmware = unfree.stock_firmware().cloned();
-    }
     let release = Release::new(parts).map_err(CommandError::Release)?;
     check_super_groups(&target, &release)?;
     let manifest = release.to_json().map_err(CommandError::Json)?;
@@ -204,15 +200,28 @@ fn fetched_image(
         });
     }
     eprintln!("{partition}: same as its public source, the page downloads it from there");
-    Ok(ReleasedImage {
-        image: Image::Fetched {
+    let size = raw.source.len();
+    let image = match unfree.origin {
+        UnfreeImageOrigin::Git { source, path } => Image::Fetched {
             blob: SourceBlob {
-                source: unfree.source,
-                path: unfree.path,
+                source,
+                path,
                 sha256,
-                size: raw.source.len(),
+                size,
             },
         },
+        UnfreeImageOrigin::Stock {
+            source,
+            partition: stock_partition,
+        } => Image::Stock {
+            source,
+            partition: stock_partition,
+            sha256,
+            size,
+        },
+    };
+    Ok(ReleasedImage {
+        image,
         bytes: raw.source,
     })
 }

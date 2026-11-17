@@ -3,33 +3,46 @@
 
 use std::str::FromStr;
 
-use release::{ImagePath, PartitionName, StockFirmware};
+use release::{ImagePath, PartitionName, Source, SourceIndex};
 
-use super::{UnfreeFiles, UnfreeOrigin};
+use super::{UnfreeFiles, UnfreeImageOrigin, UnfreeOrigin};
 
-const PART_ADDRESS: &str = "https://github.com/maker/archive/releases/download/v1/images.7z";
+const PART_ADDRESS: &str = "https://github.com/maker/archive/releases/download/v1";
 
-fn image_archive_document() -> String {
+fn two_archives_document() -> String {
     let digest = "a".repeat(64);
     format!(
         r#"{{
   "format": 3,
   "sources": [{{
+    "name": "logical",
+    "image_archive": {{"parts": [
+      {{"url": "{PART_ADDRESS}/logical.7z.001", "sha256": "{digest}", "size": 2000}},
+      {{"url": "{PART_ADDRESS}/logical.7z.002", "sha256": "{digest}", "size": 600}}
+    ]}}
+  }}, {{
     "name": "firmware",
     "image_archive": {{"parts": [
-      {{"url": "{PART_ADDRESS}.001", "sha256": "{digest}", "size": 2000}},
-      {{"url": "{PART_ADDRESS}.002", "sha256": "{digest}", "size": 600}}
+      {{"url": "{PART_ADDRESS}/firmware.7z", "sha256": "{digest}", "size": 900}}
     ]}}
   }}],
   "files": [{{
     "partition": "vendor",
     "path": "etc/wifi/config.ini",
     "tree": "device/config.ini",
-    "source": "firmware",
+    "source": "logical",
     "source_path": "vendor/etc/wifi/config.ini",
     "source_sha256": "{digest}",
     "source_size": 10,
     "delta": "device/config.ini.delta.json",
+    "installed_sha256": "{digest}"
+  }}, {{
+    "partition": "modem.img",
+    "path": "",
+    "tree": "vendor/radio/modem.img",
+    "source": "firmware",
+    "source_path": "modem",
+    "source_sha256": "{digest}",
     "installed_sha256": "{digest}"
   }}]
 }}"#
@@ -37,14 +50,33 @@ fn image_archive_document() -> String {
 }
 
 #[test]
-fn an_image_archive_source_is_the_stock_firmware_with_its_parts_in_order() {
-    let mut files = UnfreeFiles::from_json(&image_archive_document()).unwrap();
+fn each_image_archive_is_a_source_of_its_own() {
+    let mut files = UnfreeFiles::from_json(&two_archives_document()).unwrap();
 
-    let Some(StockFirmware::ImageArchive { parts }) = files.stock_firmware() else {
-        panic!("the stock firmware is not an image archive");
-    };
-    let names: Vec<_> = parts.iter().map(|part| part.file_name.as_str()).collect();
-    assert_eq!(names, ["images.7z.001", "images.7z.002"]);
+    let part_names: Vec<Vec<&str>> = files
+        .sources()
+        .iter()
+        .map(|source| {
+            source
+                .stock_packages()
+                .iter()
+                .map(|part| part.file_name.as_str())
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        part_names,
+        [
+            vec!["firmware.7z"],
+            vec!["logical.7z.001", "logical.7z.002"]
+        ]
+    );
+    assert!(
+        files
+            .sources()
+            .iter()
+            .all(|source| matches!(source, Source::ImageArchive { .. }))
+    );
 
     let vendor = PartitionName::from_str("vendor").unwrap();
     let listed = files
@@ -55,7 +87,19 @@ fn an_image_archive_source_is_the_stock_firmware_with_its_parts_in_order() {
         .unwrap();
     assert!(matches!(
         listed.origin,
-        UnfreeOrigin::Stock { partition, path }
+        UnfreeOrigin::Stock { source: SourceIndex(1), partition, path }
             if partition == vendor && path.as_str() == "etc/wifi/config.ini"
+    ));
+}
+
+#[test]
+fn a_partition_name_alone_names_the_whole_image_of_an_archive() {
+    let mut files = UnfreeFiles::from_json(&two_archives_document()).unwrap();
+
+    let modem = PartitionName::from_str("modem").unwrap();
+    let image = files.take_image(&modem).unwrap();
+    assert!(matches!(
+        image.origin,
+        UnfreeImageOrigin::Stock { source: SourceIndex(0), partition } if partition == modem
     ));
 }

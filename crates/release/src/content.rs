@@ -5,7 +5,7 @@ use blob_fixups::Fixup;
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
-use crate::{Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath};
+use crate::{Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath, SourceUse};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[serde(transparent)]
@@ -50,6 +50,7 @@ pub enum Content {
         sha256: Sha256Digest,
     },
     Stock {
+        source: SourceIndex,
         partition: PartitionName,
         path: ImagePath,
         stock_sha256: Sha256Digest,
@@ -129,6 +130,7 @@ pub enum Origin<'a> {
         partition: &'a PartitionName,
     },
     Stock {
+        source: SourceIndex,
         partition: &'a PartitionName,
         path: &'a ImagePath,
     },
@@ -138,6 +140,17 @@ pub enum Origin<'a> {
 }
 
 impl Content {
+    /// The source that the file is fetched from, with what is fetched from it.
+    #[must_use]
+    pub fn source_use(&self) -> (SourceIndex, SourceUse) {
+        match self {
+            Self::Fetched { blob, .. } | Self::Changed { blob, .. } => {
+                (blob.source, SourceUse::GitBlob)
+            }
+            Self::Stock { source, .. } => (*source, SourceUse::StockFile),
+        }
+    }
+
     #[must_use]
     pub fn sha256(&self) -> Sha256Digest {
         match self {
@@ -160,13 +173,18 @@ impl Content {
         match self {
             Self::Fetched { blob, .. } | Self::Changed { blob, .. } => blob.fetched_file(),
             Self::Stock {
+                source,
                 partition,
                 path,
                 stock_sha256,
                 stock_size,
                 ..
             } => FetchedFile {
-                origin: Origin::Stock { partition, path },
+                origin: Origin::Stock {
+                    source: *source,
+                    partition,
+                    path,
+                },
                 sha256: *stock_sha256,
                 size: *stock_size,
             },

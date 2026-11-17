@@ -1,44 +1,20 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
-use crate::format_version::read_document;
+use crate::format_version::read_release_parts;
 use crate::{
-    ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion, GitCommit,
-    ImagePath, Origin, Package, PartitionName, ReleaseError, ReleaseName, RepositoryName,
-    RepositoryPath, SourceBlob, SourceChange, SourceIndex, StockFirmware,
+    ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion, GitRepository,
+    ImagePath, Origin, Package, PartitionName, ReleaseError, ReleaseName, Source, SourceBlob,
+    SourceChange, SourceIndex, SourceUse,
 };
-
-const RAW_CONTENT_PREFIX: &str = "https://raw.githubusercontent.com/";
-
-const LFS_CONTENT_PREFIX: &str = "https://media.githubusercontent.com/media/";
-
-const PATH_NAME: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'-')
-    .remove(b'.')
-    .remove(b'_')
-    .remove(b'~')
-    .remove(b'!')
-    .remove(b'$')
-    .remove(b'&')
-    .remove(b'\'')
-    .remove(b'(')
-    .remove(b')')
-    .remove(b'*')
-    .remove(b'+')
-    .remove(b',')
-    .remove(b';')
-    .remove(b'=')
-    .remove(b':')
-    .remove(b'@');
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -48,23 +24,12 @@ pub struct ReleaseParts {
     pub build: ReleaseName,
     pub requirements: Vec<Requirement>,
     pub sources: Vec<Source>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stock_firmware: Option<StockFirmware>,
     pub images: BTreeMap<PartitionName, Image>,
     pub install: Vec<Step>,
     pub package: Package,
 }
 
 impl ReleaseParts {
-    #[must_use]
-    pub fn has_stock_content(&self) -> bool {
-        self.images
-            .values()
-            .filter_map(Image::built)
-            .flat_map(|image| image.unfree_files.values())
-            .any(|content| matches!(content, Content::Stock { .. }))
-    }
-
     #[must_use]
     pub fn is_slotted(&self, partition: &PartitionName) -> bool {
         self.package.partitions.contains_key(partition)
@@ -152,67 +117,23 @@ pub struct Requirement {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Source {
-    pub repository: RepositoryName,
-    pub commit: GitCommit,
-}
-
-impl Ord for Source {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.repository
-            .cmp(&other.repository)
-            .then_with(|| self.commit.cmp(&other.commit))
-    }
-}
-
-impl PartialOrd for Source {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Source {
-    #[must_use]
-    pub fn address(&self, path: &RepositoryPath) -> String {
-        self.address_with_prefix(RAW_CONTENT_PREFIX, path)
-    }
-
-    #[must_use]
-    pub fn lfs_address(&self, path: &RepositoryPath) -> String {
-        self.address_with_prefix(LFS_CONTENT_PREFIX, path)
-    }
-
-    #[must_use]
-    pub fn commit_address(&self) -> String {
-        self.commit_address_with_prefix(RAW_CONTENT_PREFIX)
-    }
-
-    #[must_use]
-    pub fn lfs_commit_address(&self) -> String {
-        self.commit_address_with_prefix(LFS_CONTENT_PREFIX)
-    }
-
-    fn commit_address_with_prefix(&self, prefix: &str) -> String {
-        format!("{prefix}{}/{}/", self.repository, self.commit)
-    }
-
-    fn address_with_prefix(&self, prefix: &str, path: &RepositoryPath) -> String {
-        let path = path
-            .names()
-            .map(|name| utf8_percent_encode(name, PATH_NAME).to_string())
-            .collect::<Vec<_>>()
-            .join("/");
-        format!("{}{path}", self.commit_address_with_prefix(prefix))
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Image {
-    Shipped { sha256: Sha256Digest, size: u64 },
+    Shipped {
+        sha256: Sha256Digest,
+        size: u64,
+    },
     Built(BuiltImage),
-    Fetched { blob: SourceBlob },
+    Fetched {
+        blob: SourceBlob,
+    },
+    /// The whole image of `partition` in the image archive `source`.
+    Stock {
+        source: SourceIndex,
+        partition: PartitionName,
+        sha256: Sha256Digest,
+        size: u64,
+    },
 }
 
 impl Image {
@@ -223,7 +144,8 @@ impl Image {
             | Self::Built(BuiltImage { size, .. })
             | Self::Fetched {
                 blob: SourceBlob { size, .. },
-            } => *size,
+            }
+            | Self::Stock { size, .. } => *size,
         }
     }
 
@@ -234,7 +156,8 @@ impl Image {
             | Self::Built(BuiltImage { sha256, .. })
             | Self::Fetched {
                 blob: SourceBlob { sha256, .. },
-            } => *sha256,
+            }
+            | Self::Stock { sha256, .. } => *sha256,
         }
     }
 
@@ -242,8 +165,22 @@ impl Image {
     pub fn built(&self) -> Option<&BuiltImage> {
         match self {
             Self::Built(built) => Some(built),
-            Self::Shipped { .. } | Self::Fetched { .. } => None,
+            Self::Shipped { .. } | Self::Fetched { .. } | Self::Stock { .. } => None,
         }
+    }
+
+    /// Each source that the image or a file in it is fetched from, with what is fetched from it.
+    pub fn source_uses(&self) -> impl Iterator<Item = (SourceIndex, SourceUse)> {
+        let whole = match self {
+            Self::Fetched { blob } => Some((blob.source, SourceUse::GitBlob)),
+            Self::Stock { source, .. } => Some((*source, SourceUse::WholeImage)),
+            Self::Shipped { .. } | Self::Built(_) => None,
+        };
+        let contents = self
+            .built()
+            .into_iter()
+            .flat_map(|built| built.unfree_files.values().map(Content::source_use));
+        whole.into_iter().chain(contents)
     }
 }
 
@@ -301,14 +238,17 @@ impl Release {
         for (partition, image) in &parts.images {
             match image {
                 Image::Built(built) => check_built_image(&parts, partition, built)?,
-                Image::Fetched { blob } if blob.source.0 >= parts.sources.len() => {
-                    return Err(ReleaseError::ImageSourceMissing {
-                        partition: partition.clone(),
-                        index: blob.source,
-                        sources: parts.sources.len(),
-                    });
+                Image::Fetched { .. } | Image::Stock { .. } => {
+                    for (source, used) in image.source_uses() {
+                        parts.check_source(source, used).map_err(|fault| {
+                            ReleaseError::ImageSource {
+                                partition: partition.clone(),
+                                fault,
+                            }
+                        })?;
+                    }
                 }
-                Image::Shipped { .. } | Image::Fetched { .. } => {}
+                Image::Shipped { .. } => {}
             }
         }
         for step in &parts.install {
@@ -324,23 +264,16 @@ impl Release {
                 partition: partition.clone(),
             });
         }
-        match &parts.stock_firmware {
-            Some(_) if !parts.has_stock_content() => return Err(ReleaseError::StockFirmwareUnused),
-            Some(StockFirmware::ImageArchive {
-                parts: archive_parts,
-            }) if archive_parts.is_empty() => {
-                return Err(ReleaseError::ImageArchiveWithoutParts);
-            }
-            Some(StockFirmware::OtaPackage(_) | StockFirmware::ImageArchive { .. }) | None => {}
-        }
+        check_sources(&parts)?;
         if total_length(&parts).is_none() {
             return Err(ReleaseError::TooLarge);
         }
         Ok(Self(parts))
     }
 
+    /// The release that `text` describes, in any format that this version reads.
     pub fn from_json(text: &str) -> Result<Self, ReleaseError> {
-        Self::new(read_document(text)?)
+        Self::new(read_release_parts(text)?)
     }
 
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
@@ -351,6 +284,69 @@ impl Release {
     pub fn parts(&self) -> &ReleaseParts {
         &self.0
     }
+
+    /// The source at `index`, which a file of this release names.
+    #[must_use]
+    pub fn source(&self, index: SourceIndex) -> &Source {
+        &self.0.sources[index.0]
+    }
+
+    /// The git repository at `index`, which a git blob of this release names.
+    #[must_use]
+    pub fn git_repository(&self, index: SourceIndex) -> &GitRepository {
+        self.source(index)
+            .git()
+            .expect("Release::new accepts only git repositories as the sources of git blobs")
+    }
+}
+
+/// Why a file of the release cannot be fetched from the source that it names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SourceFault {
+    Missing {
+        index: SourceIndex,
+        sources: usize,
+    },
+    WrongKind {
+        index: SourceIndex,
+        needed: SourceUse,
+    },
+}
+
+impl ReleaseParts {
+    fn check_source(&self, index: SourceIndex, needed: SourceUse) -> Result<(), SourceFault> {
+        match self.sources.get(index.0) {
+            None => Err(SourceFault::Missing {
+                index,
+                sources: self.sources.len(),
+            }),
+            Some(source) if !needed.is_met_by(source) => {
+                Err(SourceFault::WrongKind { index, needed })
+            }
+            Some(_) => Ok(()),
+        }
+    }
+}
+
+fn check_sources(parts: &ReleaseParts) -> Result<(), ReleaseError> {
+    let used: BTreeSet<SourceIndex> = parts
+        .images
+        .values()
+        .flat_map(Image::source_uses)
+        .map(|(source, _)| source)
+        .collect();
+    for (index, source) in parts.sources.iter().enumerate() {
+        let index = SourceIndex(index);
+        if !used.contains(&index) {
+            return Err(ReleaseError::SourceUnused { index });
+        }
+        if let Source::ImageArchive { parts } = source
+            && parts.is_empty()
+        {
+            return Err(ReleaseError::ImageArchiveWithoutParts { index });
+        }
+    }
+    Ok(())
 }
 
 pub fn payload_images<'a, T>(
@@ -452,9 +448,8 @@ fn check_built_image(
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ContentFault {
-    SourceMissing { index: SourceIndex, sources: usize },
+    Source(SourceFault),
     SignatureOutsideBlob { offset: u64, blob_size: u64 },
-    StockFirmwareMissing,
     Delta(DeltaFault),
 }
 
@@ -469,15 +464,11 @@ fn check_content(parts: &ReleaseParts, content: &Content) -> Result<(), ContentF
             .check(content.fetched_file().size, *size)
             .map_err(ContentFault::Delta)?;
     }
+    let (source, used) = content.source_use();
+    parts
+        .check_source(source, used)
+        .map_err(ContentFault::Source)?;
     match content {
-        Content::Fetched { blob, .. } | Content::Changed { blob, .. }
-            if blob.source.0 >= parts.sources.len() =>
-        {
-            Err(ContentFault::SourceMissing {
-                index: blob.source,
-                sources: parts.sources.len(),
-            })
-        }
         Content::Changed {
             blob,
             change: SourceChange::SignatureCut { offset, .. },
@@ -486,9 +477,6 @@ fn check_content(parts: &ReleaseParts, content: &Content) -> Result<(), ContentF
             offset: *offset,
             blob_size: blob.size,
         }),
-        Content::Stock { .. } if parts.stock_firmware.is_none() => {
-            Err(ContentFault::StockFirmwareMissing)
-        }
         Content::Fetched { .. } | Content::Changed { .. } | Content::Stock { .. } => Ok(()),
     }
 }

@@ -6,7 +6,7 @@ use std::fmt;
 
 use counted::counted;
 
-use crate::{ContentFault, ImagePath, PartitionName, SourceIndex};
+use crate::{ContentFault, ImagePath, PartitionName, SourceFault, SourceIndex};
 
 #[derive(Debug)]
 pub enum ReleaseError {
@@ -14,10 +14,9 @@ pub enum ReleaseError {
     UnsupportedFormat {
         found: u32,
     },
-    ImageSourceMissing {
+    ImageSource {
         partition: PartitionName,
-        index: SourceIndex,
-        sources: usize,
+        fault: SourceFault,
     },
     Content {
         partition: PartitionName,
@@ -35,8 +34,12 @@ pub enum ReleaseError {
         partition: PartitionName,
         logical: bool,
     },
-    StockFirmwareUnused,
-    ImageArchiveWithoutParts,
+    SourceUnused {
+        index: SourceIndex,
+    },
+    ImageArchiveWithoutParts {
+        index: SourceIndex,
+    },
     TooLarge,
 }
 
@@ -46,24 +49,31 @@ impl fmt::Display for ReleaseError {
             Self::Json(source) => write!(f, "the document is not valid: {source}"),
             Self::UnsupportedFormat { found } => write!(
                 f,
-                "the document has format {found}, but this version reads format 1 only"
+                "the document has format {found}, but this version reads formats 1 and 2 only"
             ),
-            Self::ImageSourceMissing {
+            Self::ImageSource {
                 partition,
-                index,
-                sources,
+                fault: SourceFault::Missing { index, sources },
             } => write!(
                 f,
                 "the image of {partition} is fetched from source {}, but the release lists {}",
                 index.0,
                 counted(*sources, "source", "sources")
             ),
+            Self::ImageSource {
+                partition,
+                fault: SourceFault::WrongKind { index, needed },
+            } => write!(
+                f,
+                "the image of {partition} is fetched from source {}, which is not {needed}",
+                index.0
+            ),
             Self::Content {
                 partition,
                 path,
                 fault,
             } => match fault {
-                ContentFault::SourceMissing { index, sources } => write!(
+                ContentFault::Source(SourceFault::Missing { index, sources }) => write!(
                     f,
                     "{path} of the image of {partition} is fetched from source {}, but the release \
                      lists {}",
@@ -76,10 +86,11 @@ impl fmt::Display for ReleaseError {
                      blob of {}",
                     counted(*blob_size, "byte", "bytes")
                 ),
-                ContentFault::StockFirmwareMissing => write!(
+                ContentFault::Source(SourceFault::WrongKind { index, needed }) => write!(
                     f,
-                    "{path} of the image of {partition} is read from the stock firmware, but the \
-                     release has none"
+                    "{path} of the image of {partition} is fetched from source {}, which is not \
+                     {needed}",
+                    index.0
                 ),
                 ContentFault::Delta(fault) => {
                     write!(f, "{path} of the image of {partition}: {fault}")
@@ -112,12 +123,17 @@ impl fmt::Display for ReleaseError {
                 "the install flashes {partition} as a physical partition, but a group of the \
                  super partition has it"
             ),
-            Self::StockFirmwareUnused => f.write_str(
-                "the release has a stock firmware, but no file of its images is read from it",
+            Self::SourceUnused { index } => write!(
+                f,
+                "the release lists source {}, but no image and no file of its images is fetched \
+                 from it",
+                index.0
             ),
-            Self::ImageArchiveWithoutParts => {
-                f.write_str("the stock firmware is an image archive without parts")
-            }
+            Self::ImageArchiveWithoutParts { index } => write!(
+                f,
+                "source {} of the release is an image archive without parts",
+                index.0
+            ),
             Self::TooLarge => {
                 f.write_str("the lengths of the release add up to 2^64 bytes or more")
             }
@@ -130,14 +146,14 @@ impl Error for ReleaseError {
         match self {
             Self::Json(source) => Some(source),
             Self::UnsupportedFormat { .. }
-            | Self::ImageSourceMissing { .. }
+            | Self::ImageSource { .. }
             | Self::Content { .. }
             | Self::FlashedImageMissing { .. }
             | Self::PayloadImageMissing { .. }
             | Self::UpdateSuperWithoutSuper
             | Self::LogicalMismatch { .. }
-            | Self::StockFirmwareUnused
-            | Self::ImageArchiveWithoutParts
+            | Self::SourceUnused { .. }
+            | Self::ImageArchiveWithoutParts { .. }
             | Self::TooLarge => None,
         }
     }
