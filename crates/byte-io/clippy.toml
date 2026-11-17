@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "blocks the thread, which wasm32-unknown-unknown cannot do" },
+    { path = "std::time::Instant::now", reason = "panics on wasm32-unknown-unknown, which has no clock" },
+    { path = "std::time::SystemTime::now", reason = "panics on wasm32-unknown-unknown, which has no clock" },
+]

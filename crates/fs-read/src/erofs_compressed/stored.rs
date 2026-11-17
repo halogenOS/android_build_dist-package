@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::CompressedFile;
+use super::decode::{Coding, PclusterAlgorithm};
+use super::index::Extents;
+use crate::error::{Corruption, FsReadError, UnsupportedLayout};
+use crate::{Lz4Padding, RunCoding, StoredRun};
+
+pub(crate) fn stored_runs(file: &CompressedFile, size: u64) -> Result<Vec<StoredRun>, FsReadError> {
+    let mut extents = Extents::open(file, size)?;
+    let mut runs = Vec::new();
+    while let Some((extent, len)) = extents.next_with_len()? {
+        if len == 0 {
+            continue;
+        }
+        let image_offset = file
+            .image
+            .locate(0, u64::from(extent.blkaddr), file.block_size)?;
+        let stored_len = u64::from(extent.blocks)
+            .checked_mul(file.block_size as u64)
+            .ok_or_else(|| file.image.corrupt(Corruption::OffsetOverflows))?;
+        let coding = match extent.coding {
+            Coding::Plain if len <= stored_len => RunCoding::Plain,
+            Coding::Plain => return Err(file.image.corrupt(Corruption::PclusterDoesNotDecode)),
+            Coding::Compressed(PclusterAlgorithm::Lz4) if extent.blocks == 1 => RunCoding::Lz4 {
+                stored_len: file.block_size,
+                padding: if file.lz4_zero_padding {
+                    Lz4Padding::ZerosBefore
+                } else {
+                    Lz4Padding::ZerosAfter
+                },
+            },
+            Coding::Compressed(PclusterAlgorithm::Lz4) => {
+                return Err(file
+                    .image
+                    .unsupported(UnsupportedLayout::MultiBlockPcluster {
+                        blocks: extent.blocks,
+                    }));
+            }
+            Coding::Compressed(algorithm) => {
+                return Err(file
+                    .image
+                    .unsupported(UnsupportedLayout::PclusterAlgorithm { algorithm }));
+            }
+        };
+        runs.push(StoredRun {
+            file_offset: extent.start,
+            len,
+            image_offset,
+            coding,
+        });
+    }
+    if runs.is_empty() && size > 0 {
+        return Err(file.image.corrupt(Corruption::PclustersEndBeforeFileSize));
+    }
+    Ok(runs)
+}

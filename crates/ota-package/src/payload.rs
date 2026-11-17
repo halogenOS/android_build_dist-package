@@ -1,0 +1,354 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use byte_io::{ByteSource, clamp_len};
+use prost::Message;
+use release::{
+    ChunkOperation, ChunkOperationKind, PackageFacts, PackageSignatures, PartitionName,
+    Postinstall, SuperPartition,
+};
+use sha256::Sha256Digest;
+use update_metadata::signatures::Signature;
+use update_metadata::{
+    ApexMetadata, DeltaArchiveManifest, DynamicPartitionGroup, DynamicPartitionMetadata, Extent,
+    FULL_PAYLOAD_MINOR_VERSION, InstallOperation, PartitionInfo, PartitionUpdate, PayloadHeader,
+    Signatures,
+};
+
+use crate::operation::{operation_data, operation_type};
+use crate::{OperationDataDifference, PackageError};
+
+const BLOCK_SIZE: u32 = 4096;
+const BLOCK_LEN: u64 = BLOCK_SIZE as u64;
+const CHUNK_LEN: usize = 2 * 1024 * 1024;
+
+pub struct PayloadImage {
+    pub partition: PartitionName,
+    pub source: Rc<dyn ByteSource>,
+    pub sha256: Sha256Digest,
+}
+
+pub struct PayloadOperations<'a> {
+    partitions: Vec<PartitionOperations<'a>>,
+}
+
+struct PartitionOperations<'a> {
+    image: PayloadImage,
+    operations: &'a [ChunkOperation],
+}
+
+impl<'a> PayloadOperations<'a> {
+    pub fn new(
+        images: Vec<PayloadImage>,
+        listed: &'a BTreeMap<PartitionName, Vec<ChunkOperation>>,
+    ) -> Result<Self, PackageError> {
+        let partitions = images
+            .into_iter()
+            .map(|image| {
+                let size = image.source.len();
+                if size % BLOCK_LEN != 0 {
+                    return Err(PackageError::NotWholeBlocks {
+                        partition: image.partition,
+                        size,
+                    });
+                }
+                let operations = listed.get(&image.partition).map_or(&[][..], Vec::as_slice);
+                let chunks = chunks(size).count();
+                if operations.len() != chunks {
+                    return Err(PackageError::OperationCount {
+                        partition: image.partition,
+                        listed: operations.len(),
+                        chunks,
+                    });
+                }
+                Ok(PartitionOperations { image, operations })
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self { partitions })
+    }
+
+    pub fn chunks(&self) -> impl Iterator<Item = Result<PayloadChunk<'_>, PackageError>> {
+        self.partitions.iter().flat_map(|partition| {
+            let image = &partition.image;
+            chunks(image.source.len())
+                .zip(partition.operations)
+                .enumerate()
+                .map(move |(index, ((start, len), operation))| {
+                    let mut bytes = vec![0; len];
+                    image.source.read_at(start, &mut bytes).map_err(|source| {
+                        PackageError::Read {
+                            partition: image.partition.clone(),
+                            source,
+                        }
+                    })?;
+                    Ok(PayloadChunk {
+                        listed: ListedChunk {
+                            partition: &image.partition,
+                            index,
+                            operation,
+                        },
+                        bytes,
+                    })
+                })
+        })
+    }
+
+    fn data_len(&self) -> u64 {
+        self.partitions
+            .iter()
+            .flat_map(|partition| partition.operations)
+            .map(|operation| operation.size)
+            .sum()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct ListedChunk<'a> {
+    partition: &'a PartitionName,
+    index: usize,
+    operation: &'a ChunkOperation,
+}
+
+impl ListedChunk<'_> {
+    #[must_use]
+    pub fn kind(self) -> ChunkOperationKind {
+        self.operation.kind
+    }
+
+    pub(crate) fn check(self, data: &[u8]) -> Result<(), PackageError> {
+        let found_sha256 = Sha256Digest::of(data);
+        let found_size = data.len() as u64;
+        if (found_sha256, found_size) == (self.operation.sha256, self.operation.size) {
+            return Ok(());
+        }
+        Err(PackageError::OperationData(Box::new(
+            OperationDataDifference {
+                partition: self.partition.clone(),
+                index: self.index,
+                listed: *self.operation,
+                found_size,
+                found_sha256,
+            },
+        )))
+    }
+}
+
+pub struct PayloadChunk<'a> {
+    pub listed: ListedChunk<'a>,
+    pub bytes: Vec<u8>,
+}
+
+impl<'a> PayloadChunk<'a> {
+    #[must_use]
+    pub fn into_operation_data(self) -> (ListedChunk<'a>, Vec<u8>) {
+        (self.listed, operation_data(self.listed.kind(), self.bytes))
+    }
+}
+
+fn chunks(size: u64) -> impl Iterator<Item = (u64, usize)> {
+    (0..size)
+        .step_by(CHUNK_LEN)
+        .map(move |start| (start, clamp_len(size - start, CHUNK_LEN)))
+}
+
+pub(crate) struct Payload {
+    metadata: Vec<u8>,
+    data_len: u64,
+    signature_len: u32,
+}
+
+pub(crate) struct PayloadFraming {
+    pub(crate) head: Vec<u8>,
+    pub(crate) tail: Vec<u8>,
+    pub(crate) size: u64,
+}
+
+impl Payload {
+    pub(crate) fn new(
+        facts: &PackageFacts,
+        operations: &PayloadOperations<'_>,
+        signature_len: usize,
+    ) -> Result<Self, PackageError> {
+        let too_large = || PackageError::SignatureLenTooLarge { len: signature_len };
+        let unpadded_len = u32::try_from(signature_len).map_err(|_| too_large())?;
+        let message_len =
+            u32::try_from(signatures_message(&vec![0; signature_len], unpadded_len).encoded_len())
+                .map_err(|_| too_large())?;
+        let data_len = operations.data_len();
+        let manifest = manifest(facts, operations, u64::from(message_len))?.encode_to_vec();
+        let header = PayloadHeader {
+            manifest_len: manifest.len() as u64,
+            metadata_signature_len: message_len,
+        };
+        let metadata = [header.to_bytes().as_slice(), &manifest].concat();
+        Ok(Self {
+            metadata,
+            data_len,
+            signature_len: unpadded_len,
+        })
+    }
+
+    pub(crate) fn metadata(&self) -> &[u8] {
+        &self.metadata
+    }
+
+    pub(crate) fn framing(
+        &self,
+        signatures: &PackageSignatures,
+    ) -> Result<PayloadFraming, PackageError> {
+        let (metadata, payload) = (
+            signatures.metadata.as_bytes(),
+            signatures.payload.as_bytes(),
+        );
+        for signature in [metadata, payload] {
+            if u32::try_from(signature.len()) != Ok(self.signature_len) {
+                return Err(PackageError::SignatureLength {
+                    expected: self.signature_len,
+                    found: signature.len(),
+                });
+            }
+        }
+        let head = [
+            self.metadata.as_slice(),
+            &signatures_message(metadata, self.signature_len).encode_to_vec(),
+        ]
+        .concat();
+        let tail = signatures_message(payload, self.signature_len).encode_to_vec();
+        Ok(PayloadFraming {
+            size: head.len() as u64 + self.data_len + tail.len() as u64,
+            head,
+            tail,
+        })
+    }
+}
+
+fn signatures_message(signature: &[u8], signature_len: u32) -> Signatures {
+    Signatures {
+        signatures: vec![Signature {
+            data: Some(signature.to_vec()),
+            unpadded_signature_size: Some(signature_len),
+        }],
+    }
+}
+
+fn manifest(
+    facts: &PackageFacts,
+    operations: &PayloadOperations<'_>,
+    signatures_len: u64,
+) -> Result<DeltaArchiveManifest, PackageError> {
+    let apex_info = facts
+        .apex_info
+        .as_ref()
+        .map(|bytes| ApexMetadata::decode(bytes.as_bytes()))
+        .transpose()
+        .map_err(PackageError::ApexInfo)?
+        .map(|metadata| metadata.apex_info)
+        .unwrap_or_default();
+    let partitions = operations
+        .partitions
+        .iter()
+        .scan(0, |data_offset, partition| {
+            let update = partition_update(partition, *data_offset, facts);
+            *data_offset += partition
+                .operations
+                .iter()
+                .map(|operation| operation.size)
+                .sum::<u64>();
+            Some(update)
+        })
+        .collect();
+    Ok(DeltaArchiveManifest {
+        block_size: Some(BLOCK_SIZE),
+        signatures_offset: Some(operations.data_len()),
+        signatures_size: Some(signatures_len),
+        minor_version: Some(FULL_PAYLOAD_MINOR_VERSION),
+        partitions,
+        max_timestamp: Some(facts.build.timestamp.seconds()),
+        dynamic_partition_metadata: facts
+            .super_partition
+            .as_ref()
+            .map(dynamic_partition_metadata),
+        apex_info,
+        security_patch_level: Some(facts.build.security_patch_level.as_str().to_owned()),
+    })
+}
+
+fn partition_update(
+    partition: &PartitionOperations<'_>,
+    data_offset: u64,
+    facts: &PackageFacts,
+) -> PartitionUpdate {
+    let image = &partition.image;
+    let name = &image.partition;
+    let operations = chunks(image.source.len())
+        .zip(partition.operations)
+        .scan(data_offset, |offset, ((start, len), operation)| {
+            let len = len as u64;
+            let install = InstallOperation {
+                r#type: operation_type(operation.kind).into(),
+                data_offset: Some(*offset),
+                data_length: Some(operation.size),
+                dst_extents: vec![Extent {
+                    start_block: Some(start / BLOCK_LEN),
+                    num_blocks: Some(len / BLOCK_LEN),
+                }],
+                data_sha256_hash: Some(operation.sha256.as_bytes().to_vec()),
+            };
+            *offset += operation.size;
+            Some(install)
+        })
+        .collect();
+    PartitionUpdate {
+        partition_name: name.as_str().to_owned(),
+        new_partition_info: Some(PartitionInfo {
+            size: Some(image.source.len()),
+            hash: Some(image.sha256.as_bytes().to_vec()),
+        }),
+        operations,
+        version: facts
+            .partition_builds
+            .get(name)
+            .map(|build| build.timestamp.seconds().to_string()),
+        ..facts
+            .postinstall
+            .get(name)
+            .map(postinstall_update)
+            .unwrap_or_default()
+    }
+}
+
+fn postinstall_update(postinstall: &Postinstall) -> PartitionUpdate {
+    PartitionUpdate {
+        run_postinstall: Some(true),
+        postinstall_path: postinstall.path.as_ref().map(ToString::to_string),
+        filesystem_type: postinstall
+            .filesystem_type
+            .as_ref()
+            .map(ToString::to_string),
+        postinstall_optional: Some(postinstall.optional),
+        ..PartitionUpdate::default()
+    }
+}
+
+fn dynamic_partition_metadata(super_partition: &SuperPartition) -> DynamicPartitionMetadata {
+    let groups = super_partition
+        .groups
+        .iter()
+        .map(|group| DynamicPartitionGroup {
+            name: group.name.as_str().to_owned(),
+            size: Some(group.size),
+            partition_names: group
+                .partitions
+                .iter()
+                .map(|partition| partition.as_str().to_owned())
+                .collect(),
+        })
+        .collect();
+    DynamicPartitionMetadata {
+        groups,
+        snapshot_enabled: Some(super_partition.snapshots),
+    }
+}

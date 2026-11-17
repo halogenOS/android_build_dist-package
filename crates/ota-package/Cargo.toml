@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: The halogenOS Project
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "ota-package"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+byte-io.workspace = true
+bzip2.workspace = true
+crc32fast.workspace = true
+lzma-sdk-xz.workspace = true
+prost.workspace = true
+release.workspace = true
+sha256.workspace = true
+update-metadata.workspace = true
+zip-records.workspace = true
+zlib-deflate.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
+
+[lints]
+workspace = true

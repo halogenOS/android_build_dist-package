@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::fmt;
+use std::rc::Rc;
+
+use crate::{ByteSource, SourceCursor, SourceError};
+
+pub trait Body {
+    fn len(&self) -> u64;
+
+    fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError>;
+
+    #[must_use]
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl fmt::Debug for dyn Body + '_ {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Body").field("len", &self.len()).finish()
+    }
+}
+
+pub trait BodyReader {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, SourceError>;
+}
+
+impl BodyReader for &[u8] {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, SourceError> {
+        let len = self.len().min(buf.len());
+        let (head, rest) = self.split_at(len);
+        buf[..len].copy_from_slice(head);
+        *self = rest;
+        Ok(len)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VecBody {
+    bytes: Vec<u8>,
+}
+
+impl VecBody {
+    #[must_use]
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self { bytes }
+    }
+}
+
+impl Body for VecBody {
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {
+        Ok(Box::new(self.bytes.as_slice()))
+    }
+}
+
+pub struct SourceBody {
+    source: Rc<dyn ByteSource>,
+}
+
+impl SourceBody {
+    #[must_use]
+    pub fn new(source: Rc<dyn ByteSource>) -> Self {
+        Self { source }
+    }
+}
+
+impl Body for SourceBody {
+    fn len(&self) -> u64 {
+        self.source.len()
+    }
+
+    fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {
+        Ok(Box::new(SourceCursor::new(Rc::clone(&self.source))))
+    }
+}

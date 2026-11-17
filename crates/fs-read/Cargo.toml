@@ -1,0 +1,22 @@
+[package]
+name = "fs-read"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+testing = ["byte-io/testing"]
+
+[dependencies]
+byte-io.workspace = true
+ext4-view.workspace = true
+file-meta.workspace = true
+lamfold.workspace = true
+lamfold-erofs.workspace = true
+lz4_flex.workspace = true
+
+[dev-dependencies]
+fs-read = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,430 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use byte_io::{ByteSource, READ_PIECE_LEN, Scratch};
+use fs_read::walk;
+use image_build::{FileToFill, ImageBuildError, build_image, mask_unfree_data};
+use ota_package::PayloadImage;
+use release::{
+    BuiltImage, FormatVersion, Image, PackageFacts, PartitionName, Release, ReleaseFile,
+    ReleaseParts, SourceBlob, Step, WrittenImage,
+};
+use sha256::Sha256Digest;
+
+use crate::args::DistArgs;
+use crate::build_comparison::{BuildComparison, BuildMismatch};
+use crate::dist_folder::DistFolder;
+use crate::error::CommandError;
+use crate::fastboot_info::InstallCommand;
+use crate::files::open_file;
+use crate::image_contents::{ImageContents, check_ours_free, describe_image};
+use crate::raw_image::RawImage;
+use crate::signed_package::SignedPackage;
+use crate::target_files::TargetFiles;
+use crate::unfree_files::{UnfreeFiles, UnfreeFilesError, UnfreeImage};
+
+pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandError> {
+    let target = TargetFiles::read(&args.target_files)?;
+    let signed_package = SignedPackage::read(&args.ota_package)?;
+    let mut unfree = UnfreeFiles::read(&args.unfree_files)?;
+    let flashed: Vec<&PartitionName> = target
+        .install
+        .iter()
+        .filter_map(|command| match command {
+            InstallCommand::Flash(partition) => Some(partition),
+            InstallCommand::RebootFastboot
+            | InstallCommand::UpdateSuper
+            | InstallCommand::Erase { .. } => None,
+        })
+        .collect();
+    let folder = DistFolder::create(&args.output_parent.join(target.release_name.as_str()))?;
+    let super_empty = write_super_empty(&target, &folder)?;
+
+    let partitions: BTreeSet<&PartitionName> = flashed
+        .iter()
+        .copied()
+        .chain(&target.ab_partitions)
+        .collect();
+    let images = release_images(
+        &partitions,
+        &target,
+        &folder,
+        &mut unfree,
+        &args.unfree_files,
+    )?;
+    let install = install_steps(&target, super_empty.as_ref());
+
+    eprintln!("Checking the OTA package against the signed package");
+    let payload = images
+        .iter()
+        .filter(|(partition, _)| target.ab_partitions.contains(*partition))
+        .map(|(partition, released)| PayloadImage {
+            partition: partition.clone(),
+            source: Rc::clone(&released.bytes),
+            sha256: released.image.sha256(),
+        })
+        .collect();
+    let facts = PackageFacts {
+        build: target.build.clone(),
+        super_partition: target.super_partition().cloned(),
+        ota_certificate: signed_package.certificate.clone(),
+        apex_info: signed_package.apex_info.clone(),
+        care_map: signed_package.care_map.clone(),
+        avb_public_key: signed_package.avb_public_key.clone(),
+        partition_builds: signed_package.partition_builds.clone(),
+        postinstall: target.postinstall.clone(),
+    };
+    let package =
+        signed_package
+            .package(facts, payload)
+            .map_err(|source| CommandError::SignedPackage {
+                path: args.ota_package.clone(),
+                source,
+            })?;
+
+    let mut parts = ReleaseParts {
+        format: FormatVersion::LATEST,
+        device: args.device.clone(),
+        build: target.release_name.clone(),
+        requirements: target.requirements.clone(),
+        sources: unfree.sources().to_vec(),
+        stock_firmware: None,
+        images: images
+            .into_iter()
+            .map(|(partition, released)| (partition, released.image))
+            .collect(),
+        install,
+        package,
+    };
+    if parts.has_stock_content() {
+        parts.stock_firmware = unfree.stock_firmware().cloned();
+    }
+    let release = Release::new(parts).map_err(CommandError::Release)?;
+    check_super_groups(&target, &release)?;
+    let manifest = release.to_json().map_err(CommandError::Json)?;
+    folder.write(ReleaseFile::Manifest, manifest.as_bytes())?;
+    folder.publish()
+}
+
+fn release_images(
+    partitions: &BTreeSet<&PartitionName>,
+    target: &TargetFiles,
+    folder: &DistFolder,
+    unfree: &mut UnfreeFiles,
+    unfree_files: &Path,
+) -> Result<BTreeMap<PartitionName, ReleasedImage>, CommandError> {
+    let mut images: BTreeMap<PartitionName, ReleasedImage> = BTreeMap::new();
+    for partition in partitions {
+        if let Some(unfree_image) = unfree.take_image(partition) {
+            let image = fetched_image(target, partition, unfree_image, unfree_files)?;
+            let _first_image = images.insert((*partition).clone(), image);
+        }
+    }
+
+    let dist_images = partitions
+        .iter()
+        .filter(|partition| !images.contains_key(**partition) && target.has_filesystem(partition))
+        .map(|partition| DistImage {
+            partition,
+            target,
+            folder,
+        });
+    let described = describe_images(dist_images, unfree, unfree_files)?;
+
+    let mut opened_shipped: BTreeMap<PartitionName, RawImage> = BTreeMap::new();
+    for (dist_image, image) in described {
+        let partition = dist_image.partition.clone();
+        if image.contents.has_unfree_files() {
+            let _first_image = images.insert(partition, dist_image.build(image)?);
+        } else {
+            eprintln!("{partition}: shipped, it contains no unfree file");
+            let _first_image = opened_shipped.insert(partition, image.raw);
+        }
+    }
+
+    let shipped: Vec<&PartitionName> = partitions
+        .iter()
+        .copied()
+        .filter(|partition| !images.contains_key(*partition))
+        .collect();
+    for partition in shipped {
+        let raw = match opened_shipped.remove(partition) {
+            Some(raw) => raw,
+            None => target.open_image(partition)?,
+        };
+        let written = folder.write_image(ReleaseFile::Image(partition), &raw)?;
+        let file = open_file(&folder.file_path(ReleaseFile::Image(partition)))?;
+        let image = ReleasedImage::shipped(written, Rc::new(file));
+        let _first_image = images.insert(partition.clone(), image);
+    }
+    Ok(images)
+}
+
+fn describe_images<'a>(
+    dist_images: impl Iterator<Item = DistImage<'a>>,
+    unfree: &mut UnfreeFiles,
+    unfree_files: &Path,
+) -> Result<Vec<(DistImage<'a>, DescribedImage)>, CommandError> {
+    let mut described = Vec::new();
+    for dist_image in dist_images {
+        let image = dist_image.describe(unfree)?;
+        described.push((dist_image, image));
+    }
+    unfree.check_all_found(unfree_files)?;
+    check_ours_free(
+        described
+            .iter()
+            .map(|(dist_image, image)| (dist_image.partition, &image.contents)),
+    )?;
+    Ok(described)
+}
+
+fn fetched_image(
+    target: &TargetFiles,
+    partition: &PartitionName,
+    unfree: UnfreeImage,
+    unfree_files: &Path,
+) -> Result<ReleasedImage, CommandError> {
+    let raw = target.open_image(partition)?;
+    let sha256 = Sha256Digest::of_body(&raw.body(), &mut Scratch::new(READ_PIECE_LEN))
+        .map_err(|source| raw.read_error(source))?;
+    if unfree.source_sha256 != sha256 {
+        return Err(CommandError::UnfreeFiles {
+            path: unfree_files.to_owned(),
+            source: UnfreeFilesError::ImageDiffers {
+                partition: partition.clone(),
+                source_sha256: unfree.source_sha256,
+                image_sha256: sha256,
+            },
+        });
+    }
+    eprintln!("{partition}: same as its public source, the page downloads it from there");
+    Ok(ReleasedImage {
+        image: Image::Fetched {
+            blob: SourceBlob {
+                source: unfree.source,
+                path: unfree.path,
+                sha256,
+                size: raw.source.len(),
+            },
+        },
+        bytes: raw.source,
+    })
+}
+
+struct SuperEmpty {
+    metadata_device: PartitionName,
+    sha256: Sha256Digest,
+    size: u64,
+}
+
+fn write_super_empty(
+    target: &TargetFiles,
+    folder: &DistFolder,
+) -> Result<Option<SuperEmpty>, CommandError> {
+    let Some(layout) = target
+        .super_layout
+        .as_ref()
+        .filter(|_| target.install.contains(&InstallCommand::UpdateSuper))
+    else {
+        return Ok(None);
+    };
+    let written = folder.write_image(ReleaseFile::SuperEmpty, &target.open_super_empty_image()?)?;
+    Ok(Some(SuperEmpty {
+        metadata_device: layout.metadata_device.clone(),
+        sha256: written.sha256,
+        size: written.size,
+    }))
+}
+
+fn install_steps(target: &TargetFiles, super_empty: Option<&SuperEmpty>) -> Vec<Step> {
+    target
+        .install
+        .iter()
+        .map(|command| match command {
+            InstallCommand::Flash(partition) => Step::Flash {
+                partition: partition.clone(),
+                logical: target.is_logical(partition),
+            },
+            InstallCommand::RebootFastboot => Step::RebootFastboot,
+            InstallCommand::UpdateSuper => {
+                let super_empty = super_empty.expect(
+                    "TargetFiles::read fails for update-super on a build without a super partition",
+                );
+                Step::UpdateSuper {
+                    super_device: super_empty.metadata_device.clone(),
+                    sha256: super_empty.sha256,
+                    size: super_empty.size,
+                }
+            }
+            InstallCommand::Erase { partition, if_wipe } => Step::Erase {
+                partition: partition.clone(),
+                if_wipe: *if_wipe,
+            },
+        })
+        .collect()
+}
+
+fn check_super_groups(target: &TargetFiles, release: &Release) -> Result<(), CommandError> {
+    let images = &release.parts().images;
+    for group in target
+        .super_partition()
+        .into_iter()
+        .flat_map(|super_partition| &super_partition.groups)
+    {
+        let needed: u64 = group
+            .partitions
+            .iter()
+            .filter_map(|partition| images.get(partition))
+            .map(Image::size)
+            .sum();
+        if needed > group.size {
+            return Err(CommandError::SuperGroupFull {
+                group: group.name.clone(),
+                needed,
+                size: group.size,
+            });
+        }
+    }
+    Ok(())
+}
+
+struct ReleasedImage {
+    image: Image,
+    bytes: Rc<dyn ByteSource>,
+}
+
+impl ReleasedImage {
+    fn shipped(written: WrittenImage, source: Rc<dyn ByteSource>) -> Self {
+        Self {
+            image: Image::Shipped {
+                sha256: written.sha256,
+                size: written.size,
+            },
+            bytes: source,
+        }
+    }
+}
+
+struct DescribedImage {
+    raw: RawImage,
+    contents: ImageContents,
+}
+
+struct DistImage<'a> {
+    partition: &'a PartitionName,
+    target: &'a TargetFiles,
+    folder: &'a DistFolder,
+}
+
+impl DistImage<'_> {
+    fn describe(&self, unfree: &mut UnfreeFiles) -> Result<DescribedImage, CommandError> {
+        let partition = self.partition;
+        let raw = self.target.open_image(partition)?;
+        let entries = walk(Rc::clone(&raw.source)).map_err(|source| CommandError::Walk {
+            partition: partition.clone(),
+            source,
+        })?;
+        let mut scratch = Scratch::new(READ_PIECE_LEN);
+        let contents = describe_image(partition, &entries, unfree, self.folder, &mut scratch)?;
+        Ok(DescribedImage { raw, contents })
+    }
+
+    fn build(&self, described: DescribedImage) -> Result<ReleasedImage, CommandError> {
+        let DescribedImage { raw, contents } = described;
+        eprintln!(
+            "{}: building from its free bytes and {} unfree files",
+            self.partition,
+            contents.unfree.len()
+        );
+        let files: Vec<FileToFill<'_>> = contents
+            .unfree
+            .iter()
+            .map(|(path, file)| {
+                FileToFill::from_our_copy(path, &file.content, Rc::clone(&file.ours))
+            })
+            .collect();
+        let free_bytes = self.write_free_bytes_file(&raw, &files)?;
+        let written = self.build_and_compare(&raw, &files)?;
+        eprintln!("{}: built, the bytes of the build", self.partition);
+        Ok(ReleasedImage {
+            image: Image::Built(BuiltImage {
+                size: written.size,
+                sha256: written.sha256,
+                free_bytes,
+                unfree_files: contents
+                    .unfree
+                    .into_iter()
+                    .map(|(path, file)| (path, file.content))
+                    .collect(),
+            }),
+            bytes: Rc::clone(&raw.source),
+        })
+    }
+
+    fn write_free_bytes_file(
+        &self,
+        raw: &RawImage,
+        files: &[FileToFill<'_>],
+    ) -> Result<WrittenImage, CommandError> {
+        let masked = mask_unfree_data(Rc::clone(&raw.source), files)
+            .map_err(|source| self.build_error(source))?;
+        self.folder.write_free_bytes(self.partition, &masked)
+    }
+
+    fn build_and_compare(
+        &self,
+        raw: &RawImage,
+        files: &[FileToFill<'_>],
+    ) -> Result<WrittenImage, CommandError> {
+        let free_bytes = open_file(
+            &self
+                .folder
+                .file_path(ReleaseFile::FreeBytes(self.partition)),
+        )?;
+        let mut comparison = BuildComparison::new(&*raw.source);
+        let written = build_image(
+            Rc::new(free_bytes),
+            files,
+            &mut comparison,
+            &mut |_written| {},
+        )
+        .map_err(|source| match source {
+            ImageBuildError::Output(error) => self.comparison_error(raw, error),
+            source => self.build_error(source),
+        })?;
+        comparison
+            .check_complete()
+            .map_err(|mismatch| self.mismatch_error(raw, mismatch))?;
+        Ok(written)
+    }
+
+    fn comparison_error(&self, raw: &RawImage, error: io::Error) -> CommandError {
+        match error.downcast::<BuildMismatch>() {
+            Ok(mismatch) => self.mismatch_error(raw, mismatch),
+            Err(error) => self.build_error(ImageBuildError::Output(error)),
+        }
+    }
+
+    fn mismatch_error(&self, raw: &RawImage, mismatch: BuildMismatch) -> CommandError {
+        match mismatch {
+            BuildMismatch::Differs { offset } => CommandError::ImageBytesDiffer {
+                partition: self.partition.clone(),
+                offset,
+            },
+            BuildMismatch::ReadBuild(source) => raw.read_error(source),
+        }
+    }
+
+    fn build_error(&self, source: ImageBuildError) -> CommandError {
+        CommandError::BuildImage {
+            partition: self.partition.clone(),
+            source,
+        }
+    }
+}

@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#![forbid(unsafe_code)]
+
+mod file_body;
+mod partial_file;
+mod path_source;
+mod sibling_path;
+
+pub use file_body::FileBody;
+pub use partial_file::PartialFile;
+pub use path_source::PathSource;
+pub use sibling_path::sibling_path;
+
+use std::fs::File;
+use std::io::{self, Read};
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+
+use byte_io::{ByteSource, SourceError};
+
+#[derive(Debug)]
+pub struct FileSource {
+    file: File,
+    len: u64,
+}
+
+impl FileSource {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let file = File::open(path)?;
+        let len = file.metadata()?.len();
+        Ok(Self { file, len })
+    }
+}
+
+impl ByteSource for FileSource {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
+        self.ensure_range(offset, buf.len() as u64)?;
+        Ok(self.file.read_exact_at(buf, offset)?)
+    }
+
+    fn read_up_to(&self, offset: u64, len: u64) -> Result<Vec<u8>, SourceError> {
+        self.ensure_range(offset, len)?;
+        let mut bytes = Vec::new();
+        let _delivered: usize = PositionedReader {
+            file: &self.file,
+            position: offset,
+        }
+        .take(len)
+        .read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+}
+
+struct PositionedReader<'file> {
+    file: &'file File,
+    position: u64,
+}
+
+impl Read for PositionedReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let delivered = self.file.read_at(buf, self.position)?;
+        self.position += delivered as u64;
+        Ok(delivered)
+    }
+}

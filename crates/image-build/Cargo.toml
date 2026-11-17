@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: The halogenOS Project
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "image-build"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+app-import.workspace = true
+byte-io.workspace = true
+dex-import.workspace = true
+elf-needed.workspace = true
+fs-read.workspace = true
+lz4hc.workspace = true
+release.workspace = true
+serde_json.workspace = true
+sha256.workspace = true
+sparse-image.workspace = true
+
+[dev-dependencies]
+fs-read = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

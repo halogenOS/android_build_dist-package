@@ -1,0 +1,242 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use serde::{Deserialize, Serialize};
+use sha256::Sha256Digest;
+
+use crate::{Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath, StockFixup};
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct SourceIndex(pub usize);
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceBlob {
+    pub source: SourceIndex,
+    pub path: RepositoryPath,
+    pub sha256: Sha256Digest,
+    pub size: u64,
+}
+
+impl SourceBlob {
+    #[must_use]
+    pub fn fetched_file(&self) -> FetchedFile<'_> {
+        FetchedFile {
+            origin: Origin::Source {
+                source: self.source,
+                path: &self.path,
+            },
+            sha256: self.sha256,
+            size: self.size,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Content {
+    Fetched {
+        blob: SourceBlob,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edit: Option<Edit>,
+    },
+    Changed {
+        blob: SourceBlob,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edit: Option<Edit>,
+        change: SourceChange,
+        sha256: Sha256Digest,
+    },
+    Stock {
+        partition: PartitionName,
+        path: ImagePath,
+        stock_sha256: Sha256Digest,
+        stock_size: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edit: Option<Edit>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fixups: Vec<StockFixup>,
+        sha256: Sha256Digest,
+        size: u64,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SourceChange {
+    SignatureCut { offset: u64, signature: Signature },
+    DexImport { size: u64 },
+    AppImport { offset: u64, signature: Signature },
+}
+
+impl SourceChange {
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        match self {
+            Self::SignatureCut { offset, signature } | Self::AppImport { offset, signature } => {
+                offset + signature.as_bytes().len() as u64
+            }
+            Self::DexImport { size } => *size,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FetchedFile<'a> {
+    pub origin: Origin<'a>,
+    pub sha256: Sha256Digest,
+    pub size: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Origin<'a> {
+    Source {
+        source: SourceIndex,
+        path: &'a RepositoryPath,
+    },
+    FreeBytes {
+        partition: &'a PartitionName,
+    },
+    Stock {
+        partition: &'a PartitionName,
+        path: &'a ImagePath,
+    },
+    Delta {
+        sha256: &'a Sha256Digest,
+    },
+}
+
+impl Content {
+    #[must_use]
+    pub fn sha256(&self) -> Sha256Digest {
+        match self {
+            Self::Fetched { blob, edit } => edit.as_ref().map_or(blob.sha256, |edit| edit.sha256),
+            Self::Changed { sha256, .. } | Self::Stock { sha256, .. } => *sha256,
+        }
+    }
+
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        match self {
+            Self::Fetched { blob, edit } => edit.as_ref().map_or(blob.size, |edit| edit.size),
+            Self::Stock { size, .. } => *size,
+            Self::Changed { change, .. } => change.size(),
+        }
+    }
+
+    #[must_use]
+    pub fn fetched_file(&self) -> FetchedFile<'_> {
+        match self {
+            Self::Fetched { blob, .. } | Self::Changed { blob, .. } => blob.fetched_file(),
+            Self::Stock {
+                partition,
+                path,
+                stock_sha256,
+                stock_size,
+                ..
+            } => FetchedFile {
+                origin: Origin::Stock { partition, path },
+                sha256: *stock_sha256,
+                size: *stock_size,
+            },
+        }
+    }
+
+    #[must_use]
+    pub fn edit(&self) -> Option<&Edit> {
+        match self {
+            Self::Fetched { edit, .. } | Self::Changed { edit, .. } | Self::Stock { edit, .. } => {
+                edit.as_ref()
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn delta_file(&self) -> Option<FetchedFile<'_>> {
+        match &self.edit()?.delta {
+            Delta::File { sha256, size } => Some(FetchedFile {
+                origin: Origin::Delta { sha256 },
+                sha256: *sha256,
+                size: *size,
+            }),
+            Delta::Inline { .. } => None,
+        }
+    }
+
+    pub fn fetched_files(&self) -> impl Iterator<Item = FetchedFile<'_>> {
+        [Some(self.fetched_file()), self.delta_file()]
+            .into_iter()
+            .flatten()
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(try_from = "Base64Bytes", into = "Base64Bytes")]
+pub struct Signature(Base64Bytes);
+
+impl Signature {
+    #[must_use]
+    pub fn new(bytes: Vec<u8>) -> Option<Self> {
+        Self::try_from(Base64Bytes::new(bytes)).ok()
+    }
+
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
+#[derive(Debug)]
+pub struct EmptySignature;
+
+impl std::fmt::Display for EmptySignature {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the signature is empty")
+    }
+}
+
+impl std::error::Error for EmptySignature {}
+
+impl TryFrom<Base64Bytes> for Signature {
+    type Error = EmptySignature;
+
+    fn try_from(bytes: Base64Bytes) -> Result<Self, Self::Error> {
+        if bytes.as_bytes().is_empty() {
+            Err(EmptySignature)
+        } else {
+            Ok(Self(bytes))
+        }
+    }
+}
+
+impl From<Signature> for Base64Bytes {
+    fn from(signature: Signature) -> Self {
+        signature.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_signature_is_read_and_written_as_canonical_base64() {
+        let signature: Signature = serde_json::from_str("\"AQID\"").unwrap();
+        assert_eq!(signature.as_bytes(), [1, 2, 3]);
+        assert_eq!(serde_json::to_string(&signature).unwrap(), "\"AQID\"");
+    }
+
+    #[test]
+    fn a_signature_without_bytes_is_refused() {
+        assert!(Signature::new(Vec::new()).is_none());
+        let error = serde_json::from_str::<Signature>("\"\"").unwrap_err();
+        assert!(error.to_string().starts_with("the signature is empty"));
+    }
+
+    #[test]
+    fn base64_without_its_padding_is_refused() {
+        let error = serde_json::from_str::<Signature>("\"AQ\"").unwrap_err();
+        assert!(error.to_string().contains("not canonical standard base64"));
+    }
+}

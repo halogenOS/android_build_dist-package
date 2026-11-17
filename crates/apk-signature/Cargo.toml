@@ -1,0 +1,19 @@
+[package]
+name = "apk-signature"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+testing = ["dep:flate2", "dep:sha256"]
+
+[dependencies]
+flate2 = { workspace = true, optional = true }
+sha256 = { workspace = true, optional = true }
+zip.workspace = true
+
+[dev-dependencies]
+apk-signature = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

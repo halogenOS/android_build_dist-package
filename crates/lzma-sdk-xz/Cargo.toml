@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: The halogenOS Project
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "lzma-sdk-xz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+crc32fast.workspace = true
+
+[dev-dependencies]
+lzma-rust2.workspace = true
+
+[lints]
+workspace = true

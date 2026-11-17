@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: The halogenOS Project
+# SPDX-License-Identifier: Zlib
+[package]
+name = "zlib-deflate"
+version.workspace = true
+edition.workspace = true
+license = "Zlib"
+
+[lints]
+workspace = true

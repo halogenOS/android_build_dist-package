@@ -1,0 +1,262 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::borrow::Cow;
+
+use release::{Package, PackageFacts};
+use sha256::{RunningDigest, Sha256Digest};
+use zlib_deflate::{Level, deflate};
+
+use crate::PackageError;
+use crate::layout::{EntryPlaces, EntryShape, entry_order, metadata_listing_itself};
+use crate::names::{
+    APEX_INFO_ENTRY, AVB_PUBLIC_KEY_ENTRY, CARE_MAP_ENTRY, CERTIFICATE_ENTRY, METADATA_ENTRY,
+    METADATA_PROTO_ENTRY, PAYLOAD_ENTRY, PROPERTIES_ENTRY,
+};
+use crate::payload::{ListedChunk, Payload, PayloadChunk, PayloadOperations};
+use crate::properties::PayloadProperties;
+use crate::worker_pool::map_in_order_on_workers;
+use crate::zip::{END_RECORD, Entry, Method, central_directory};
+
+pub(crate) const FOOTER_LEN: usize = 6;
+pub(crate) const FOOTER_MARK: [u8; 2] = [0xff, 0xff];
+const COMMENT_START: &[u8] = b"signed by SignApk\0";
+
+pub struct OtaPackage<'a> {
+    head: Vec<u8>,
+    payload_tail: Vec<u8>,
+    payload_digest: RunningDigest,
+    properties: PayloadProperties,
+    places: EntryPlaces,
+    known_after_payload: Vec<KnownEntry<'a>>,
+    entries: Vec<Entry>,
+    comment: Vec<u8>,
+}
+
+impl<'a> OtaPackage<'a> {
+    pub fn new(
+        package: &'a Package,
+        operations: &PayloadOperations<'_>,
+    ) -> Result<Self, PackageError> {
+        let facts = &package.facts;
+        let payload = Payload::new(
+            facts,
+            operations,
+            package.signatures.payload.as_bytes().len(),
+        )?;
+        let framing = payload.framing(&package.signatures)?;
+        let comment = signature_comment(package.signatures.whole_file.as_bytes())?;
+        let properties = PayloadProperties {
+            payload_len: framing.size,
+            metadata_digest: Sha256Digest::of(payload.metadata()),
+            metadata_len: payload.metadata().len() as u64,
+        };
+        let copied = copied_entries(facts);
+        let certificate = facts.ota_certificate.as_str().as_bytes();
+        let deflated_certificate = deflate(certificate, Level::Six);
+        let shapes: Vec<EntryShape> = copied
+            .iter()
+            .map(|&(name, bytes)| EntryShape::stored(name, bytes.len() as u64))
+            .chain([
+                EntryShape::stored(PAYLOAD_ENTRY, framing.size),
+                EntryShape::stored(PROPERTIES_ENTRY, properties.len()),
+                EntryShape {
+                    name: CERTIFICATE_ENTRY,
+                    size: certificate.len() as u64,
+                    method: Method::Deflated {
+                        compressed_len: deflated_certificate.len() as u64,
+                    },
+                },
+            ])
+            .collect();
+        let (metadata, places) =
+            metadata_listing_itself(facts, &shapes, framing.head.len() as u64)?;
+        let mut known: Vec<KnownEntry<'a>> = copied
+            .into_iter()
+            .map(|(name, bytes)| KnownEntry {
+                name,
+                data: Cow::Borrowed(bytes),
+                crc: crc32fast::hash(bytes),
+            })
+            .collect();
+        known.extend([
+            KnownEntry {
+                name: METADATA_ENTRY,
+                crc: crc32fast::hash(&metadata.text),
+                data: Cow::Owned(metadata.text),
+            },
+            KnownEntry {
+                name: METADATA_PROTO_ENTRY,
+                crc: crc32fast::hash(&metadata.proto),
+                data: Cow::Owned(metadata.proto),
+            },
+            KnownEntry {
+                name: CERTIFICATE_ENTRY,
+                data: Cow::Owned(deflated_certificate),
+                crc: crc32fast::hash(certificate),
+            },
+        ]);
+        let mut head = Vec::new();
+        let mut entries = Vec::new();
+        for name in places.names().take_while(|&name| name != PAYLOAD_ENTRY) {
+            let known_entry = take_known(&mut known, name);
+            let entry = places.entry(name, known_entry.crc);
+            head.extend(entry_in_file(&entry, &known_entry.data));
+            entries.push(entry);
+        }
+        let payload_entry = places.entry(PAYLOAD_ENTRY, package.payload_crc32);
+        head.extend(payload_entry.local_header());
+        entries.push(payload_entry);
+        head.extend(&framing.head);
+        let mut payload_digest = RunningDigest::default();
+        payload_digest.update(&framing.head);
+        Ok(Self {
+            head,
+            payload_tail: framing.tail,
+            payload_digest,
+            properties,
+            places,
+            known_after_payload: known,
+            entries,
+            comment,
+        })
+    }
+
+    #[must_use]
+    pub fn head(&self) -> &[u8] {
+        &self.head
+    }
+
+    pub fn take_data(&mut self, chunk: ListedChunk<'_>, data: &[u8]) -> Result<(), PackageError> {
+        chunk.check(data)?;
+        self.payload_digest.update(data);
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn tail(mut self) -> Vec<u8> {
+        self.payload_digest.update(&self.payload_tail);
+        let properties = self.properties.text(&self.payload_digest.finish());
+        let names: Vec<&'static str> = self
+            .places
+            .names()
+            .skip_while(|&name| name != PAYLOAD_ENTRY)
+            .skip(1)
+            .collect();
+        let mut tail = self.payload_tail;
+        for name in names {
+            let known_entry = if name == PROPERTIES_ENTRY {
+                KnownEntry {
+                    name,
+                    crc: crc32fast::hash(&properties),
+                    data: Cow::Borrowed(properties.as_slice()),
+                }
+            } else {
+                take_known(&mut self.known_after_payload, name)
+            };
+            let entry = self.places.entry(name, known_entry.crc);
+            tail.extend(entry_in_file(&entry, &known_entry.data));
+            self.entries.push(entry);
+        }
+        tail.extend(central_directory(&self.entries, self.places.end));
+        tail.extend(self.comment);
+        tail
+    }
+}
+
+pub fn write_on_threads(
+    package: &Package,
+    operations: &PayloadOperations<'_>,
+    workers: usize,
+    mut out: impl FnMut(&[u8]),
+) -> Result<(), PackageError> {
+    let mut ota_package = OtaPackage::new(package, operations)?;
+    out(ota_package.head());
+    map_in_order_on_workers(
+        workers,
+        operations.chunks(),
+        PayloadChunk::into_operation_data,
+        |(chunk, data)| {
+            ota_package.take_data(chunk, &data)?;
+            out(&data);
+            Ok(())
+        },
+    )?;
+    out(&ota_package.tail());
+    Ok(())
+}
+
+#[must_use]
+pub fn package_entries(facts: &PackageFacts) -> Vec<&'static str> {
+    let shapes: Vec<EntryShape> = [METADATA_ENTRY, METADATA_PROTO_ENTRY]
+        .into_iter()
+        .chain(copied_entries(facts).into_iter().map(|(name, _)| name))
+        .chain([PAYLOAD_ENTRY, PROPERTIES_ENTRY])
+        .map(|name| EntryShape::stored(name, 0))
+        .chain([EntryShape {
+            name: CERTIFICATE_ENTRY,
+            size: 0,
+            method: Method::Deflated { compressed_len: 0 },
+        }])
+        .collect();
+    entry_order(shapes)
+}
+
+fn copied_entries(facts: &PackageFacts) -> Vec<(&'static str, &[u8])> {
+    [
+        (APEX_INFO_ENTRY, &facts.apex_info),
+        (CARE_MAP_ENTRY, &facts.care_map),
+        (AVB_PUBLIC_KEY_ENTRY, &facts.avb_public_key),
+    ]
+    .into_iter()
+    .filter_map(|(name, bytes)| Some((name, bytes.as_ref()?.as_bytes())))
+    .collect()
+}
+
+struct KnownEntry<'a> {
+    name: &'static str,
+    data: Cow<'a, [u8]>,
+    crc: u32,
+}
+
+fn take_known<'a>(known: &mut Vec<KnownEntry<'a>>, name: &str) -> KnownEntry<'a> {
+    let index = known
+        .iter()
+        .position(|entry| entry.name == name)
+        .expect("every entry besides the payload and its properties is known");
+    known.swap_remove(index)
+}
+
+fn entry_in_file(entry: &Entry, data: &[u8]) -> Vec<u8> {
+    [
+        entry.local_header().as_slice(),
+        data,
+        &entry.data_descriptor(),
+    ]
+    .concat()
+}
+
+fn signature_comment(whole_file_signature: &[u8]) -> Result<Vec<u8>, PackageError> {
+    let too_long = || PackageError::SignatureTooLong {
+        len: whole_file_signature.len(),
+    };
+    let signature_start =
+        u16::try_from(whole_file_signature.len() + FOOTER_LEN).map_err(|_| too_long())?;
+    let comment_len = u16::try_from(COMMENT_START.len() + usize::from(signature_start))
+        .map_err(|_| too_long())?;
+    let comment = [
+        COMMENT_START,
+        whole_file_signature,
+        &signature_start.to_le_bytes(),
+        &FOOTER_MARK,
+        &comment_len.to_le_bytes(),
+    ]
+    .concat();
+    if comment
+        .windows(4)
+        .any(|window| window == END_RECORD.to_le_bytes())
+    {
+        return Err(PackageError::EndRecordInComment);
+    }
+    Ok([comment_len.to_le_bytes().as_slice(), &comment].concat())
+}

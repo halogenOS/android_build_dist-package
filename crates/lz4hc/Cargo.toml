@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: The halogenOS Project
+# SPDX-License-Identifier: BSD-2-Clause
+[package]
+name = "lz4hc"
+version.workspace = true
+edition.workspace = true
+license = "BSD-2-Clause"
+
+[dev-dependencies]
+lz4_flex.workspace = true
+sha256.workspace = true
+
+[lints]
+workspace = true

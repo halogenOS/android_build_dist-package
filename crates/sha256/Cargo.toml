@@ -1,0 +1,13 @@
+[package]
+name = "sha256"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+byte-io.workspace = true
+serde.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

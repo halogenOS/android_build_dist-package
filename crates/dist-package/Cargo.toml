@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: The halogenOS Project
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "dist-package"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "dist-package"
+path = "src/main.rs"
+
+[dependencies]
+apk-signature.workspace = true
+app-import.workspace = true
+byte-file.workspace = true
+byte-io.workspace = true
+clap.workspace = true
+dex-import.workspace = true
+failure-text.workspace = true
+fs-read.workspace = true
+image-build.workspace = true
+ota-package.workspace = true
+release.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha256.workspace = true
+sparse-image.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

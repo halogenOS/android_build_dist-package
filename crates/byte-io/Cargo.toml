@@ -1,0 +1,14 @@
+[package]
+name = "byte-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+testing = []
+
+[dev-dependencies]
+byte-io = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

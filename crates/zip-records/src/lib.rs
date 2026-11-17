@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod read;
+
+pub use crate::read::{CentralEntry, ZipReadError, read_entries};
+
+pub const LOCAL_HEADER: u32 = 0x0403_4b50;
+pub const CENTRAL_HEADER: u32 = 0x0201_4b50;
+pub const END_RECORD: u32 = 0x0605_4b50;
+pub const DATA_DESCRIPTOR: u32 = 0x0807_4b50;
+pub const ZIP64_END_RECORD: u32 = 0x0606_4b50;
+pub const ZIP64_END_LOCATOR: u32 = 0x0706_4b50;
+pub const ZIP64_EXTRA: u16 = 0x0001;
+pub const ZIP64_MARK: u32 = u32::MAX;
+pub const LOCAL_HEADER_LEN: usize = 30;
+pub const CENTRAL_HEADER_LEN: usize = 46;
+pub const ONLY_DISK_NUMBER: u16 = 0;
+pub const DISK_COUNT: u32 = 1;
+pub const EMPTY_COMMENT_LEN: u16 = 0;
+pub const NO_INTERNAL_ATTRIBUTES: u16 = 0;

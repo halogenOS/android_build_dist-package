@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+pub mod bytes;
+pub mod erofs_compressed;
+pub mod erofs_image;
+
+use std::rc::Rc;
+
+pub use byte_io::testing::{FAILURE_MESSAGE, FAILURE_NAME, FailingSource, RecordingSource};
+use byte_io::{Body, ByteSource, MemorySource, read_all};
+use file_meta::Metadata;
+
+use crate::ext4_raw::{MAGIC, SB_LOG_BLOCK_SIZE, SB_MAGIC, SUPERBLOCK_AT};
+use crate::{Entry, Lz4Padding, RunCoding, StoredFile, WalkedEntry};
+
+const EXT4_HEAD_LEN: usize = 4096;
+
+#[must_use]
+pub fn source_of(bytes: Vec<u8>) -> Rc<dyn ByteSource> {
+    Rc::new(MemorySource::new(bytes))
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReadEntry {
+    File { content: Vec<u8> },
+    Symlink { target: String },
+    Dir,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadWalkedEntry<M = Metadata> {
+    pub path: String,
+    pub entry: ReadEntry,
+    pub metadata: M,
+}
+
+impl Entry {
+    #[must_use]
+    pub fn read(&self) -> ReadEntry {
+        match self {
+            Self::File { body } => ReadEntry::File {
+                content: read_all(body.as_ref()).expect("the body of a walked file can be read"),
+            },
+            Self::Symlink { target } => ReadEntry::Symlink {
+                target: target.clone(),
+            },
+            Self::Dir => ReadEntry::Dir,
+        }
+    }
+}
+
+impl<M: Clone> WalkedEntry<M> {
+    #[must_use]
+    pub fn read(&self) -> ReadWalkedEntry<M> {
+        ReadWalkedEntry {
+            path: self.path.clone(),
+            entry: self.entry.read(),
+            metadata: self.metadata.clone(),
+        }
+    }
+}
+
+#[must_use]
+pub fn read_walk(entries: &[(String, Entry)]) -> Vec<(String, ReadEntry)> {
+    entries
+        .iter()
+        .map(|(path, entry)| (path.clone(), entry.read()))
+        .collect()
+}
+
+#[must_use]
+pub fn ext4_head(log_block_size: u32) -> Vec<u8> {
+    let mut head = vec![0; EXT4_HEAD_LEN];
+    let log_block_size_at = SUPERBLOCK_AT + SB_LOG_BLOCK_SIZE;
+    head[log_block_size_at..log_block_size_at + 4].copy_from_slice(&log_block_size.to_le_bytes());
+    let magic_at = SUPERBLOCK_AT + SB_MAGIC;
+    head[magic_at..magic_at + 2].copy_from_slice(&MAGIC.to_le_bytes());
+    head
+}
+
+#[must_use]
+pub fn read_in_turns(body: &dyn Body) -> (Vec<u8>, Vec<u8>) {
+    let mut first = body.open().expect("the body can be opened");
+    let mut second = body.open().expect("the body can be opened a second time");
+    let (mut first_bytes, mut second_bytes) = (Vec::new(), Vec::new());
+    let mut byte = [0];
+    loop {
+        let first_read = first.read(&mut byte).expect("the first reader can read");
+        first_bytes.extend_from_slice(&byte[..first_read]);
+        let second_read = second.read(&mut byte).expect("the second reader can read");
+        second_bytes.extend_from_slice(&byte[..second_read]);
+        if first_read == 0 && second_read == 0 {
+            return (first_bytes, second_bytes);
+        }
+    }
+}
+
+#[must_use]
+pub fn read_runs(image: &[u8], stored: &StoredFile) -> Vec<u8> {
+    let to_usize = |value: u64| usize::try_from(value).unwrap();
+    let mut content = vec![0; to_usize(stored.size)];
+    for run in &stored.runs {
+        let at = to_usize(run.image_offset);
+        let file_range = to_usize(run.file_offset)..to_usize(run.file_offset + run.len);
+        match run.coding {
+            RunCoding::Plain => {
+                content[file_range].copy_from_slice(&image[at..at + to_usize(run.len)]);
+            }
+            RunCoding::Lz4 {
+                stored_len,
+                padding,
+            } => {
+                let pcluster = &image[at..at + stored_len];
+                let stream = match padding {
+                    Lz4Padding::ZerosBefore => {
+                        &pcluster[pcluster.iter().position(|&byte| byte != 0).unwrap()..]
+                    }
+                    Lz4Padding::ZerosAfter => pcluster,
+                };
+                let decoded = lz4_flex::block::decompress(stream, to_usize(run.len)).unwrap();
+                content[file_range].copy_from_slice(&decoded);
+            }
+        }
+    }
+    content
+}
