@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 #[must_use]
 pub fn u16_le(bytes: &[u8], at: usize) -> Option<u16> {

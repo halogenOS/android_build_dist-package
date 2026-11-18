@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use fs_read::testing::bytes::{incompressible, put_u16, put_u32};
 use fs_read::testing::erofs_compressed::{

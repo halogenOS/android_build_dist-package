@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: The halogenOS Project
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use crate::distance_prices::DistancePrices;
 use crate::length::{LengthPrices, MATCH_LEN_MAX, MATCH_LEN_MIN};

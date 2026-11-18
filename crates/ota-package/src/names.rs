@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: The halogenOS Project
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 pub(crate) const METADATA_ENTRY: &str = "META-INF/com/android/metadata";
 pub const METADATA_PROTO_ENTRY: &str = "META-INF/com/android/metadata.pb";

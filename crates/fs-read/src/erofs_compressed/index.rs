@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use super::decode::{Coding, PclusterAlgorithm};
 use super::{CompressedFile, IndexLayout};

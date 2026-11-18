@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: The halogenOS Project
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use crate::model::{Model, is_literal_state};
 use crate::price::{literal_price, matched_literal_price, price, price_0, price_1};

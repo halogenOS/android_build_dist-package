@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use byte_io::{ByteSource, MemorySource, SliceSource, SourceError, clamp_len};
 

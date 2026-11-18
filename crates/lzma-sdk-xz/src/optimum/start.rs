@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: The halogenOS Project
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use super::prices::{literal_step_price, pure_rep_price, short_rep_price};
 use super::{Candidate, Reps, Start, common_len};

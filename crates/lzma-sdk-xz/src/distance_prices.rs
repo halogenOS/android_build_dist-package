@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: The halogenOS Project
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use crate::model::{
     ALIGN_BITS, ALIGN_TABLE_SIZE, END_POS_MODEL_INDEX, FULL_DISTANCES, LEN_TO_POS_STATES, Model,

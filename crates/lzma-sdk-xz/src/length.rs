@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: The halogenOS Project
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use crate::price::{price, price_0, price_1};
 use crate::range_encoder::{PROB_INIT, Prob, RangeEncoder, index};

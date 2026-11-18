@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: The halogenOS Project
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use byte_io::{Body, BodyPass, READ_PIECE_LEN, Scratch, SourceError, to_index};
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 
 use super::bytes::{put, put_u16, put_u32, to_u16, to_u32};
 use super::erofs_image::{
