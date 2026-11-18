@@ -6,21 +6,14 @@ use std::rc::Rc;
 use byte_io::{ByteSource, SourceError, clamp_len, to_len};
 
 use crate::SparseImageError;
-use crate::format::{CHUNK_HEADER_LEN, ChunkHeader, ChunkType, FILE_HEADER_LEN, FileHeader};
+use crate::format::ChunkType;
+use crate::sparse_file::{SparseFile, read_sparse_file};
 
 pub fn raw_image(source: Rc<dyn ByteSource>) -> Result<Rc<dyn ByteSource>, SparseImageError> {
-    let start = source
-        .read_up_to(0, source.len().min(u64::from(FILE_HEADER_LEN)))
-        .map_err(SparseImageError::ReadFileHeader)?;
-    if !FileHeader::has_magic(&start) {
-        return Ok(source);
+    match read_sparse_file(&*source)? {
+        Some(sparse) => Ok(Rc::new(SparseImage::read(source, &sparse)?)),
+        None => Ok(source),
     }
-    let mut head = [0; FILE_HEADER_LEN as usize];
-    source
-        .read_at(0, &mut head)
-        .map_err(SparseImageError::ReadFileHeader)?;
-    let header = FileHeader::parse(&head)?;
-    Ok(Rc::new(SparseImage::read(source, &header)?))
 }
 
 struct SparseImage {
@@ -49,42 +42,38 @@ struct Piece<'a> {
 }
 
 impl SparseImage {
-    fn read(source: Rc<dyn ByteSource>, header: &FileHeader) -> Result<Self, SparseImageError> {
-        let block_len = u64::from(header.block_len);
-        let mut at = u64::from(header.header_len);
-        let mut blocks = 0u64;
+    fn read(source: Rc<dyn ByteSource>, sparse: &SparseFile) -> Result<Self, SparseImageError> {
+        let block_len = u64::from(sparse.header.block_len);
+        let mut start = 0;
         let mut chunks = Vec::new();
-        for index in 0..header.total_chunks {
-            let indexed = index_chunk(&*source, header, index, at)?;
-            at = indexed.end;
-            let Some(bytes) = indexed.bytes else {
-                continue;
+        for (index, chunk) in (0..).zip(&sparse.chunks) {
+            let bytes = match chunk.kind {
+                ChunkType::Raw => ChunkBytes::Raw {
+                    at: chunk.data.start,
+                },
+                ChunkType::Fill => {
+                    let mut fill = [0; 4];
+                    source
+                        .read_at(chunk.data.start, &mut fill)
+                        .map_err(|source| SparseImageError::ReadChunk { index, source })?;
+                    ChunkBytes::Fill(fill)
+                }
+                ChunkType::DontCare => ChunkBytes::DontCare,
+                ChunkType::Crc32 => continue,
             };
-            let start = blocks * block_len;
-            blocks += u64::from(indexed.blocks);
-            if blocks > u64::from(header.total_blocks) {
-                return Err(SparseImageError::BlockCount {
-                    declared: header.total_blocks,
-                    found: blocks,
-                });
-            }
+            let chunk_len = u64::from(chunk.blocks) * block_len;
             chunks.push(Chunk {
                 start,
-                len: u64::from(indexed.blocks) * block_len,
+                len: chunk_len,
                 bytes,
             });
-        }
-        if blocks != u64::from(header.total_blocks) {
-            return Err(SparseImageError::BlockCount {
-                declared: header.total_blocks,
-                found: blocks,
-            });
+            start += chunk_len;
         }
         Ok(Self {
             source,
             chunks,
             block_len,
-            len: blocks * block_len,
+            len: sparse.contents_len(),
         })
     }
 
@@ -151,47 +140,4 @@ impl ByteSource for SparseImage {
         self.read_piece(&piece, &mut bytes)?;
         Ok(bytes)
     }
-}
-
-struct IndexedChunk {
-    bytes: Option<ChunkBytes>,
-    blocks: u32,
-    end: u64,
-}
-
-fn index_chunk(
-    source: &dyn ByteSource,
-    header: &FileHeader,
-    index: u32,
-    at: u64,
-) -> Result<IndexedChunk, SparseImageError> {
-    let read = |source| SparseImageError::ReadChunk { index, source };
-    let mut head = [0; CHUNK_HEADER_LEN as usize];
-    source.read_at(at, &mut head).map_err(read)?;
-    let chunk = ChunkHeader::parse(&head, index)?;
-    let data_at = at + u64::from(header.chunk_header_len);
-    let data_len = chunk.kind.data_len(chunk.blocks, header.block_len);
-    if u64::from(chunk.total_len) != u64::from(header.chunk_header_len) + data_len {
-        return Err(SparseImageError::ChunkLen {
-            index,
-            kind: chunk.kind,
-            total_len: chunk.total_len,
-        });
-    }
-    source.ensure_range(data_at, data_len).map_err(read)?;
-    let bytes = match chunk.kind {
-        ChunkType::Raw => Some(ChunkBytes::Raw { at: data_at }),
-        ChunkType::Fill => {
-            let mut fill = [0; 4];
-            source.read_at(data_at, &mut fill).map_err(read)?;
-            Some(ChunkBytes::Fill(fill))
-        }
-        ChunkType::DontCare => Some(ChunkBytes::DontCare),
-        ChunkType::Crc32 => None,
-    };
-    Ok(IndexedChunk {
-        bytes,
-        blocks: chunk.blocks,
-        end: data_at + data_len,
-    })
 }

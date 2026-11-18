@@ -80,6 +80,28 @@ impl FileHeader {
         }
     }
 
+    /// The block length, block count and chunk count the header declares.
+    #[must_use]
+    pub fn layout(&self) -> SparseLayout {
+        SparseLayout {
+            block_len: self.block_len,
+            total_blocks: self.total_blocks,
+            total_chunks: self.total_chunks,
+        }
+    }
+
+    /// The length of the file header in bytes, where the first chunk starts.
+    #[must_use]
+    pub fn header_len(&self) -> u16 {
+        self.header_len
+    }
+
+    /// The length of each chunk header in bytes, where the data of a chunk starts after it.
+    #[must_use]
+    pub fn chunk_header_len(&self) -> u16 {
+        self.chunk_header_len
+    }
+
     pub(crate) fn has_magic(bytes: &[u8]) -> bool {
         bytes.starts_with(&MAGIC.to_le_bytes())
     }

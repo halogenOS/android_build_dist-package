@@ -10,6 +10,7 @@ use crate::ChunkType;
 
 #[derive(Debug)]
 pub enum SparseImageError {
+    ReadStart(SourceError),
     ReadFileHeader(SourceError),
     ReadChunk {
         index: u32,
@@ -40,6 +41,7 @@ pub enum SparseImageError {
 impl Display for SparseImageError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ReadStart(source) => write!(f, "the start of the image cannot be read: {source}"),
             Self::ReadFileHeader(source) => {
                 write!(f, "the header of the sparse image cannot be read: {source}")
             }
@@ -87,7 +89,9 @@ impl Display for SparseImageError {
 impl Error for SparseImageError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::ReadFileHeader(source) | Self::ReadChunk { source, .. } => Some(source),
+            Self::ReadStart(source)
+            | Self::ReadFileHeader(source)
+            | Self::ReadChunk { source, .. } => Some(source),
             Self::MajorVersion(_)
             | Self::HeaderTooShort { .. }
             | Self::BlockLen(_)
