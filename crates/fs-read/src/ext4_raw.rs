@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use byte_io::{ByteSource, u16_le, u32_le};
+use byte_io::{ByteSource, to_len, u16_le, u32_le};
 use file_meta::{Metadata, XATTR_INDEX_SECURITY, Xattr};
 
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
@@ -143,7 +143,7 @@ pub(crate) struct RawExt4 {
 impl RawExt4 {
     pub(crate) fn open(source: Rc<dyn ByteSource>) -> Result<Self, FsReadError> {
         let image = ImageBytes::new(source, FORMAT);
-        let superblock = image.read(SUPERBLOCK_AT as u64, SUPERBLOCK_LEN)?;
+        let superblock = image.read(to_len(SUPERBLOCK_AT), SUPERBLOCK_LEN)?;
         let block_size = block_size_of(superblock.u32(SB_LOG_BLOCK_SIZE)?)?;
         let first_data_block = u64::from(superblock.u32(SB_FIRST_DATA_BLOCK)?);
         let inodes_per_group = superblock.u32(SB_INODES_PER_GROUP)?;
@@ -356,7 +356,7 @@ impl RawExt4 {
             return Err(inode.unsupported(UnsupportedLayout::FileWithoutExtents));
         }
         let size = inode_size_of(inode)?;
-        let block_size = self.block_size as u64;
+        let block_size = to_len(self.block_size);
         let mut runs = Vec::new();
         for extent in self.read_extents(inode)? {
             let file_offset = u64::from(extent.logical) * block_size;

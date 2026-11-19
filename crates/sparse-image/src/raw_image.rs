@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use byte_io::{ByteSource, SourceError, clamp_len};
+use byte_io::{ByteSource, SourceError, clamp_len, to_len};
 
 use crate::SparseImageError;
 use crate::format::{CHUNK_HEADER_LEN, ChunkHeader, ChunkType, FILE_HEADER_LEN, FileHeader};
@@ -127,9 +127,9 @@ impl ByteSource for SparseImage {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
-        self.ensure_range(offset, buf.len() as u64)?;
+        self.ensure_range(offset, to_len(buf.len()))?;
         let mut rest = buf;
-        for piece in self.pieces(offset, rest.len() as u64) {
+        for piece in self.pieces(offset, to_len(rest.len())) {
             let (part, after) = rest.split_at_mut(
                 usize::try_from(piece.len).expect("a piece is no longer than the buffer"),
             );

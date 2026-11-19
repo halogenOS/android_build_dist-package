@@ -3,6 +3,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use byte_io::to_len;
 use sha256::Sha256Digest;
 
 use crate::metadata::key_value_line;
@@ -29,6 +30,6 @@ impl PayloadProperties {
     }
 
     pub(crate) fn len(&self) -> u64 {
-        self.text(&Sha256Digest::of(&[])).len() as u64
+        to_len(self.text(&Sha256Digest::of(&[])).len())
     }
 }

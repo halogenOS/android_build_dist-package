@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use byte_io::{Body, BodyReader, SourceBody, SourceError, VecBody, read_all};
+use byte_io::{Body, BodyReader, SourceBody, SourceError, VecBody, read_all, to_len};
 
 use crate::support::{DIGITS, DeclaredBody, digits_source, digits_window};
 
@@ -78,7 +78,7 @@ const MARKER: u8 = 0xFF;
 
 impl Body for ByteByByteBody {
     fn len(&self) -> u64 {
-        self.len as u64
+        to_len(self.len)
     }
 
     fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {

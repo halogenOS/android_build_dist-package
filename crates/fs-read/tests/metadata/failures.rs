@@ -9,6 +9,7 @@ use fs_read::{Entry, FsReadError, walk, walk_with_metadata};
 
 use crate::erofs_image::{shared_attribute_area, synthetic_erofs};
 use crate::ext4_image::{Ext4Layout, far_apart_ext4, far_directory_ext4, synthetic_ext4};
+use crate::support::source_range;
 
 fn is_the_failure(error: &SourceError) -> bool {
     matches!(error, SourceError::Host { name, message }
@@ -17,7 +18,7 @@ fn is_the_failure(error: &SourceError) -> bool {
 
 fn walk_error_failing_at(image: Vec<u8>, failing: Range<usize>) -> FsReadError {
     let source = Rc::new(FailingSource::new(image));
-    source.fail_reads_of(failing.start as u64..failing.end as u64);
+    source.fail_reads_of(source_range(&failing));
     walk(source).unwrap_err()
 }
 
@@ -45,7 +46,7 @@ fn a_failed_read_while_ext4_is_walked_is_the_failure_of_the_source() {
 fn a_failed_read_while_ext4_metadata_is_walked_is_the_failure_of_the_source() {
     let (image, far_directory) = far_directory_ext4();
     let source = Rc::new(FailingSource::new(image.bytes));
-    source.fail_reads_of(far_directory.start as u64..far_directory.end as u64);
+    source.fail_reads_of(source_range(&far_directory));
 
     let error = walk_with_metadata(source).unwrap_err();
 
@@ -59,7 +60,7 @@ fn a_failed_read_while_ext4_metadata_is_walked_is_the_failure_of_the_source() {
 fn a_failed_read_while_erofs_metadata_is_walked_is_the_failure_of_the_source() {
     let shared = shared_attribute_area();
     let source = Rc::new(FailingSource::new(synthetic_erofs()));
-    source.fail_reads_of(shared.start as u64..shared.end as u64);
+    source.fail_reads_of(source_range(&shared));
 
     let error = walk_with_metadata(source).unwrap_err();
 

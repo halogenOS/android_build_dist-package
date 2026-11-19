@@ -3,7 +3,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use byte_io::{Body, BodyReader, CheckedBody, RunningChecksum, SourceError, VecBody, read_all};
+use byte_io::{
+    Body, BodyReader, CheckedBody, RunningChecksum, SourceError, VecBody, read_all, to_len,
+};
 
 use crate::support::DIGITS;
 
@@ -32,7 +34,7 @@ struct ChangingBody {
 
 impl Body for ChangingBody {
     fn len(&self) -> u64 {
-        self.first.len() as u64
+        to_len(self.first.len())
     }
 
     fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {

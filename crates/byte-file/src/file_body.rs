@@ -4,7 +4,7 @@ use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use byte_io::{Body, BodyReader, SourceError, clamp_len};
+use byte_io::{Body, BodyReader, SourceError, clamp_len, to_len};
 
 const NOTHING_AT_PATH: [io::ErrorKind; 2] = [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory];
 
@@ -54,7 +54,7 @@ impl BodyReader for FileReader {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, SourceError> {
         let len = clamp_len(self.remaining, buf.len());
         self.file.read_exact(&mut buf[..len])?;
-        self.remaining -= len as u64;
+        self.remaining -= to_len(len);
         Ok(len)
     }
 }

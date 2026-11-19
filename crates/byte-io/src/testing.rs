@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use crate::{ByteSource, MemorySource, SourceError};
+use crate::{ByteSource, MemorySource, SourceError, to_len};
 
 pub struct RecordingSource {
     image: MemorySource,
@@ -66,7 +66,7 @@ impl ByteSource for RecordingSource {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
         self.reads
             .borrow_mut()
-            .push(offset..offset + buf.len() as u64);
+            .push(offset..offset + to_len(buf.len()));
         self.image.read_at(offset, buf)
     }
 
@@ -117,7 +117,7 @@ impl ByteSource for FailingSource {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
-        self.check_failing(offset, buf.len() as u64)?;
+        self.check_failing(offset, to_len(buf.len()))?;
         self.image.read_at(offset, buf)
     }
 

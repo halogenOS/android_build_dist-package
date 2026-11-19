@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fmt;
 use std::io::{self, Write};
 
-use byte_io::{ByteSource, SourceError, clamp_len};
+use byte_io::{ByteSource, SourceError, clamp_len, to_len};
 
 #[derive(Debug)]
 pub(crate) enum BuildMismatch {
@@ -73,10 +73,10 @@ impl<'a> BuildComparison<'a> {
             .or((comparable < bytes.len()).then_some(comparable));
         if let Some(at) = differing {
             return Err(BuildMismatch::Differs {
-                offset: self.compared + at as u64,
+                offset: self.compared + to_len(at),
             });
         }
-        self.compared += bytes.len() as u64;
+        self.compared += to_len(bytes.len());
         Ok(())
     }
 }

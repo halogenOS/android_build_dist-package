@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use byte_io::{ByteSource, SourceError, to_index};
+use byte_io::{ByteSource, SourceError, to_index, to_len};
 
 use crate::places::find_places;
 use crate::{FileToFill, ImageBuildError};
@@ -27,7 +27,7 @@ pub fn mask_unfree_data(
 
 impl MaskedImage {
     fn zero_unfree_data(&self, offset: u64, bytes: &mut [u8]) {
-        let end = offset + bytes.len() as u64;
+        let end = offset + to_len(bytes.len());
         let first = self.unfree.partition_point(|range| range.end <= offset);
         for range in self.unfree[first..]
             .iter()

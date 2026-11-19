@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use byte_io::{Body, BodyPass, READ_PIECE_LEN, Scratch, SourceError, to_index};
+use byte_io::{Body, BodyPass, READ_PIECE_LEN, Scratch, SourceError, to_index, to_len};
 
 pub(crate) struct ContentWindow<'a> {
     content: &'a dyn Body,
@@ -26,7 +26,7 @@ impl<'a> ContentWindow<'a> {
         if offset < self.kept_start {
             *self = Self::open(self.content)?;
         }
-        let kept_end = self.kept_start + self.kept.len() as u64;
+        let kept_end = self.kept_start + to_len(self.kept.len());
         if offset >= kept_end {
             self.kept.clear();
             let _inside_the_length =
@@ -35,7 +35,7 @@ impl<'a> ContentWindow<'a> {
                         Ok::<(), SourceError>(())
                     })?;
             self.kept_start = offset;
-        } else if offset - self.kept_start > self.kept.len() as u64 / 2 {
+        } else if offset - self.kept_start > to_len(self.kept.len()) / 2 {
             let dropped = to_index(offset - self.kept_start);
             self.kept.copy_within(dropped.., 0);
             self.kept.truncate(self.kept.len() - dropped);
@@ -46,7 +46,7 @@ impl<'a> ContentWindow<'a> {
         let kept = &mut self.kept;
         let _inside_the_length =
             self.pass
-                .visit_next(missing as u64, &mut self.scratch, |piece| {
+                .visit_next(to_len(missing), &mut self.scratch, |piece| {
                     kept.extend_from_slice(piece);
                     Ok::<(), SourceError>(())
                 })?;

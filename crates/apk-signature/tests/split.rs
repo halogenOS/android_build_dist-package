@@ -9,6 +9,7 @@ use apk_signature::testing::{
     stored_payload,
 };
 use apk_signature::{NotSigned, Refusal, SplitError, split_signature};
+use byte_io::to_len;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
 const KEY_ONE: &[u8] = b"the first test key";
@@ -234,7 +235,7 @@ fn a_file_signed_with_the_block_alone_has_its_part_after_the_last_record() {
 
     let part = split_signature(&signed).unwrap();
     let record_end = LOCAL_HEADER_LEN + "classes.dex".len() + data.len();
-    assert_eq!(part.offset, record_end as u64);
+    assert_eq!(part.offset, to_len(record_end));
     assert_eq!(part.bytes, &signed[record_end..]);
 }
 

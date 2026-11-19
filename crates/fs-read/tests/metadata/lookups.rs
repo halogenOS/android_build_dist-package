@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::ops::Range;
 use std::rc::Rc;
 
 use byte_io::read_all;
@@ -13,6 +12,7 @@ use crate::ext4_image::{
     self, FAR_APART_FILES, far_apart_content, far_apart_content_ranges, far_apart_ext4,
     synthetic_ext4,
 };
+use crate::support::source_range;
 
 fn content_at(files: &ImageFiles, path: &str) -> Option<Vec<u8>> {
     files
@@ -75,7 +75,7 @@ fn finding_a_file_reads_none_of_the_content_of_the_other_files() {
     assert_eq!(content_at(&files, name), Some(far_apart_content(byte)));
     let ranges = far_apart_content_ranges();
     for other in [&ranges[0], &ranges[2]] {
-        let other: Range<u64> = other.start as u64..other.end as u64;
+        let other = source_range(other);
         assert_eq!(source.bytes_read_of(&other, 0), 0, "read of {other:?}");
     }
 }

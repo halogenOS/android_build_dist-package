@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io::{self, Write};
 
-use byte_io::{ByteSource, SourceError};
+use byte_io::{ByteSource, SourceError, to_index, to_len};
 
 use crate::format::{CHUNK_HEADER_LEN, ChunkHeader, ChunkType, FileHeader, SparseLayout};
 
@@ -58,7 +58,7 @@ pub fn write_sparse_image(
         .ok()
         .filter(|&blocks| blocks > 0 && image.len().is_multiple_of(block_len))
         .ok_or(SparseWriteError::BlockCount { len: image.len() })?;
-    let mut block = vec![0; BLOCK_LEN as usize];
+    let mut block = vec![0; to_index(block_len)];
     let chunks = plan_chunks(image, &mut block)?;
     let file = FileHeader::new(SparseLayout {
         block_len: BLOCK_LEN,
@@ -110,7 +110,7 @@ fn plan_chunks(
             }
             _ => chunks.push(PlannedChunk { kind, blocks: 1 }),
         }
-        offset += block.len() as u64;
+        offset += to_len(block.len());
     }
     Ok(chunks)
 }
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn a_written_sparse_image_stands_for_the_raw_image_without_its_zero_blocks() {
-        let block = BLOCK_LEN as usize;
+        let block = usize::try_from(BLOCK_LEN).unwrap();
         let mut raw = vec![0; 6 * block];
         raw[block + 7] = 1;
         raw[2 * block..3 * block].fill(0xa5);
@@ -142,7 +142,7 @@ mod tests {
 
     #[test]
     fn an_image_of_part_of_a_block_is_refused() {
-        let image = MemorySource::new(vec![1; BLOCK_LEN as usize + 1]);
+        let image = MemorySource::new(vec![1; usize::try_from(BLOCK_LEN).unwrap() + 1]);
         assert!(matches!(
             write_sparse_image(&image, &mut Vec::new()),
             Err(SparseWriteError::BlockCount { len }) if len == u64::from(BLOCK_LEN) + 1

@@ -12,7 +12,7 @@ use std::str::FromStr;
 use std::thread;
 
 use byte_io::{
-    ByteSource, READ_PIECE_LEN, Scratch, SliceSource, SourceBody, SourceCursor, SourceError,
+    ByteSource, READ_PIECE_LEN, Scratch, SliceSource, SourceBody, SourceCursor, SourceError, to_len,
 };
 use failure_text::REPORT_DEFECT;
 use ota_package::{
@@ -259,7 +259,7 @@ impl SignedPackage {
         let mut shown_percent = None;
         write_on_threads(&package, &operations, compression_workers(), |bytes| {
             digest.update(bytes);
-            written_size += bytes.len() as u64;
+            written_size += to_len(bytes.len());
             let percent = written_size * 100 / package.size.max(1);
             if shown_percent != Some(percent) {
                 shown_percent = Some(percent);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use blob_fixups::Fixup;
+use byte_io::to_len;
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
@@ -108,8 +109,10 @@ pub struct ApkSignature {
 impl ApkSignature {
     #[must_use]
     pub fn written_len(&self) -> u64 {
-        (self.records_and_block.as_bytes().len() + self.signer_directory_entries.as_bytes().len())
-            as u64
+        to_len(
+            self.records_and_block.as_bytes().len()
+                + self.signer_directory_entries.as_bytes().len(),
+        )
     }
 }
 

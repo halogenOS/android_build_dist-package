@@ -14,6 +14,7 @@ zip.workspace = true
 
 [dev-dependencies]
 apk-signature = { workspace = true, features = ["testing"] }
+byte-io.workspace = true
 
 [lints]
 workspace = true

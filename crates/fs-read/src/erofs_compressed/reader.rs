@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use byte_io::{BodyReader, SourceError, clamp_len};
+use byte_io::{BodyReader, SourceError, clamp_len, to_len};
 
 use super::CompressedFile;
 use super::decode::decode;
@@ -58,7 +58,7 @@ impl CompressedReader {
         let count = clamp_len(self.size - self.position, available.len().min(buf.len()));
         buf[..count].copy_from_slice(&available[..count]);
         self.taken += count;
-        self.position += count as u64;
+        self.position += to_len(count);
         Ok(count)
     }
 }

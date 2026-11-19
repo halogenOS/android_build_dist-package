@@ -2,7 +2,7 @@
 
 use std::num::NonZeroUsize;
 
-use byte_io::{Body, BodyPass, BodyReader, CopyError, Scratch, SourceError, VecBody};
+use byte_io::{Body, BodyPass, BodyReader, CopyError, Scratch, SourceError, VecBody, to_len};
 
 use crate::support::{DIGITS, DeclaredBody, FullSink, RecordingSink};
 
@@ -14,7 +14,7 @@ struct TrickleBody(Vec<u8>);
 
 impl Body for TrickleBody {
     fn len(&self) -> u64 {
-        self.0.len() as u64
+        to_len(self.0.len())
     }
 
     fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {
@@ -42,7 +42,7 @@ struct HostFailsBody {
 
 impl Body for HostFailsBody {
     fn len(&self) -> u64 {
-        self.bytes.len() as u64
+        to_len(self.bytes.len())
     }
 
     fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {

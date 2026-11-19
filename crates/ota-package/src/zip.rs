@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::to_len;
 pub(crate) use zip_records::END_RECORD;
 use zip_records::{
     CENTRAL_HEADER, DATA_DESCRIPTOR, DISK_COUNT, EMPTY_COMMENT_LEN, LOCAL_HEADER,
@@ -131,7 +132,7 @@ impl Entry {
     }
 
     pub(crate) fn len_in_file(&self) -> u64 {
-        (self.local_header().len() + self.data_descriptor().len()) as u64 + self.stored_len()
+        to_len(self.local_header().len() + self.data_descriptor().len()) + self.stored_len()
     }
 
     fn central_header(&self) -> Vec<u8> {
@@ -197,7 +198,7 @@ impl Entry {
 
 pub(crate) fn central_directory(entries: &[Entry], offset: u64) -> Vec<u8> {
     let directory: Vec<u8> = entries.iter().flat_map(Entry::central_header).collect();
-    let directory_len = directory.len() as u64;
+    let directory_len = to_len(directory.len());
     let count = u16::try_from(entries.len()).expect("a package has fewer than 65,536 entries");
     let is_zip64 = needs_zip64(offset) || needs_zip64(directory_len);
     let zip64_records = if is_zip64 {

@@ -1,7 +1,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
-use byte_io::{Body, BodyReader, ByteSource, SourceError};
+use byte_io::{Body, BodyReader, ByteSource, SourceError, to_len};
 use file_meta::Metadata;
 use lamfold::{BlockCache, FileKind, FoldError, FoldFrontend, NoVerifier, NodeId, SubstrateCtx};
 use lamfold_erofs::Erofs;
@@ -131,7 +131,7 @@ impl BodyReader for ErofsBodyReader<'_> {
         let read = volume
             .with_fs(|fs, cx| fs.read_at(self.body.node, self.position, buf, cx))
             .map_err(|error| volume.body_error(error))?;
-        self.position += read as u64;
+        self.position += to_len(read);
         Ok(read)
     }
 }

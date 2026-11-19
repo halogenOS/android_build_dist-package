@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use byte_io::to_len;
 use release::{Package, PackageFacts};
 use sha256::{RunningDigest, Sha256Digest};
 use zlib_deflate::{Level, deflate};
@@ -49,28 +50,28 @@ impl<'a> OtaPackage<'a> {
         let properties = PayloadProperties {
             payload_len: framing.size,
             metadata_digest: Sha256Digest::of(payload.metadata()),
-            metadata_len: payload.metadata().len() as u64,
+            metadata_len: to_len(payload.metadata().len()),
         };
         let copied = copied_entries(facts);
         let certificate = facts.ota_certificate.as_str().as_bytes();
         let deflated_certificate = deflate(certificate, Level::Six);
         let shapes: Vec<EntryShape> = copied
             .iter()
-            .map(|&(name, bytes)| EntryShape::stored(name, bytes.len() as u64))
+            .map(|&(name, bytes)| EntryShape::stored(name, to_len(bytes.len())))
             .chain([
                 EntryShape::stored(PAYLOAD_ENTRY, framing.size),
                 EntryShape::stored(PROPERTIES_ENTRY, properties.len()),
                 EntryShape {
                     name: CERTIFICATE_ENTRY,
-                    size: certificate.len() as u64,
+                    size: to_len(certificate.len()),
                     method: Method::Deflated {
-                        compressed_len: deflated_certificate.len() as u64,
+                        compressed_len: to_len(deflated_certificate.len()),
                     },
                 },
             ])
             .collect();
         let (metadata, places) =
-            metadata_listing_itself(facts, &shapes, framing.head.len() as u64)?;
+            metadata_listing_itself(facts, &shapes, to_len(framing.head.len()))?;
         let mut known: Vec<KnownEntry<'a>> = copied
             .into_iter()
             .map(|(name, bytes)| KnownEntry {

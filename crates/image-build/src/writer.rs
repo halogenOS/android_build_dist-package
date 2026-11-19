@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::rc::Rc;
 
-use byte_io::{Body, ByteSource, READ_PIECE_LEN, clamp_len};
+use byte_io::{Body, ByteSource, READ_PIECE_LEN, clamp_len, to_len};
 use fs_read::{Lz4Padding, RunCoding};
 use lz4hc::CompressError;
 use release::WrittenImage;
@@ -108,7 +108,7 @@ impl<'a> ImageWriter<'a> {
                     let piece_len = clamp_len(end - at, READ_PIECE_LEN.get());
                     let piece = window.range(at, piece_len).map_err(content_error)?;
                     self.write(piece)?;
-                    at += piece_len as u64;
+                    at += to_len(piece_len);
                 }
                 Ok(())
             }
@@ -144,7 +144,7 @@ impl<'a> ImageWriter<'a> {
     fn write(&mut self, bytes: &[u8]) -> Result<(), ImageBuildError> {
         self.out.write_all(bytes).map_err(ImageBuildError::Output)?;
         self.digest.update(bytes);
-        self.written += bytes.len() as u64;
+        self.written += to_len(bytes.len());
         (self.on_progress)(self.written);
         Ok(())
     }
@@ -156,5 +156,5 @@ fn compress_pcluster(
     padding: Lz4Padding,
 ) -> Result<(Vec<u8>, u64), CompressError> {
     let block = lz4hc::compress_level_9_to_fit(queued, stored_len)?;
-    Ok((padding.pad(block.bytes, stored_len), block.consumed as u64))
+    Ok((padding.pad(block.bytes, stored_len), to_len(block.consumed)))
 }

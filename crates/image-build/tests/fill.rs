@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::str::FromStr;
 
-use byte_io::{Body, MemorySource, VecBody};
+use byte_io::{Body, MemorySource, VecBody, to_len};
 use fs_read::testing::bytes::incompressible;
 use image_build::{FileToFill, ImageBuildError, build_image, mask_unfree_data};
 use release::{
@@ -53,7 +53,7 @@ fn contents(files: &[(&str, Vec<u8>)]) -> Vec<(ImagePath, Content, Vec<u8>)> {
                 source: SourceIndex(0),
                 path: RepositoryPath::from_str(name).unwrap(),
                 sha256: Sha256Digest::of(bytes),
-                size: bytes.len() as u64,
+                size: to_len(bytes.len()),
             };
             (
                 ImagePath::from_str(name).unwrap(),
@@ -101,7 +101,7 @@ fn masked_and_filled(image: &[u8], files: &[FileToFill<'_>]) -> (Vec<u8>, Vec<u8
     )
     .unwrap();
     assert_eq!(written.sha256, Sha256Digest::of(&built));
-    assert_eq!(written.size, built.len() as u64);
+    assert_eq!(written.size, to_len(built.len()));
     (free_bytes, built)
 }
 
@@ -175,7 +175,7 @@ fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
         partition: PartitionName::from_str("vendor").unwrap(),
         path: ImagePath::from_str("etc/short.txt").unwrap(),
         stock_sha256: Sha256Digest::of(&stock),
-        stock_size: stock.len() as u64,
+        stock_size: to_len(stock.len()),
         edit: Some(Edit {
             delta: Delta::Inline {
                 pieces: DeltaPieces(vec![
@@ -203,7 +203,7 @@ fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
         literal(b"line 5\n"),
         DeltaPiece::Copy {
             offset: 45,
-            len: fetched.len() as u64 - 42,
+            len: to_len(fetched.len()) - 42,
         },
     ]);
     let delta_file = pieces.to_json().unwrap();
@@ -212,12 +212,12 @@ fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
             source: SourceIndex(0),
             path: RepositoryPath::from_str("lines.txt").unwrap(),
             sha256: Sha256Digest::of(&source),
-            size: source.len() as u64,
+            size: to_len(source.len()),
         },
         edit: Some(Edit {
             delta: Delta::File {
                 sha256: Sha256Digest::of(&delta_file),
-                size: delta_file.len() as u64,
+                size: to_len(delta_file.len()),
             },
             sha256: content.sha256(),
             size: content.size(),

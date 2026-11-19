@@ -37,6 +37,12 @@ pub fn to_index(offset: u64) -> usize {
     usize::try_from(offset).expect("an offset into bytes in memory fits in usize")
 }
 
+/// The length or count of bytes held in memory, as the `u64` that a `ByteSource` uses for sizes.
+#[must_use]
+pub fn to_len(len: usize) -> u64 {
+    u64::try_from(len).expect("a length of bytes in memory fits in u64")
+}
+
 pub const READ_PIECE_LEN: NonZeroUsize = NonZeroUsize::new(64 * 1024).expect("64 KiB is not zero");
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -66,11 +72,11 @@ impl MemorySource {
 
 impl ByteSource for MemorySource {
     fn len(&self) -> u64 {
-        self.bytes.len() as u64
+        to_len(self.bytes.len())
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
-        buf.copy_from_slice(self.bytes_at(offset, buf.len() as u64)?);
+        buf.copy_from_slice(self.bytes_at(offset, to_len(buf.len()))?);
         Ok(())
     }
 
@@ -103,7 +109,7 @@ impl ByteSource for SliceSource {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
-        self.ensure_range(offset, buf.len() as u64)?;
+        self.ensure_range(offset, to_len(buf.len()))?;
         self.source.read_at(self.start + offset, buf)
     }
 

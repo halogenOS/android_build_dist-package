@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::to_len;
+
 use super::bytes::{put, put_u16, put_u32, to_u16, to_u32};
 use super::erofs_image::{
     BLOCK, DataLayout, DirEntry, FileType, INCOMPAT_LZ4_0PADDING, INODE_SLOT, Inode, Superblock,
@@ -327,7 +329,7 @@ impl CompressedImage {
 
     #[must_use]
     pub fn cluster_size(&self) -> u64 {
-        (BLOCK as u64) << self.cluster_bits_above_block
+        to_len(BLOCK) << self.cluster_bits_above_block
     }
 
     fn clusters(&self) -> usize {
@@ -529,7 +531,7 @@ impl CompressedImage {
         Inode {
             mode: 0o040_755,
             nlink: 2,
-            size: directory.len() as u64,
+            size: to_len(directory.len()),
             raw_blkaddr: to_u32(layout.directory_block),
             ino: 1,
             ..Inode::default()

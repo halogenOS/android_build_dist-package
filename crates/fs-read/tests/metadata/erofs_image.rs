@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+use byte_io::to_len;
 use fs_read::testing::erofs_image::{
     COMPACT_INODE_LEN, DIRENT_LEN, DataLayout, DirEntry, EXTENDED_INODE_LEN, FileType, INODE_SLOT,
     Inode, Superblock, directory_block,
@@ -142,7 +143,7 @@ fn write_root_inode(image: &mut [u8], dir_size: usize) {
         xattr_icount: xattr_icount(XATTR_HEADER_SIZE + entry.len()),
         mode: 0o040_755,
         nlink: 2,
-        size: dir_size as u64,
+        size: to_len(dir_size),
         raw_blkaddr: to_u32(ROOT_DIR_BLOCK),
         ino: 1,
         gid: SHELL_GID,
@@ -161,7 +162,7 @@ fn write_cnd_inode(image: &mut [u8], file_block: usize, file_len: usize) {
         xattr_icount: xattr_icount(area_len),
         mode: 0o100_755,
         nlink: 1,
-        size: file_len as u64,
+        size: to_len(file_len),
         raw_blkaddr: to_u32(file_block),
         ino: 2,
         uid: 100_000,
@@ -186,7 +187,7 @@ fn write_link_inode(image: &mut [u8]) {
     Inode {
         mode: 0o120_755,
         nlink: 1,
-        size: LINK_TARGET.len() as u64,
+        size: to_len(LINK_TARGET.len()),
         raw_blkaddr: to_u32(LINK_BLOCK),
         ino: 3,
         gid: SHELL_GID,

@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use byte_io::{ByteSource, MemorySource, SourceError, read_all};
+use byte_io::{ByteSource, MemorySource, SourceError, read_all, to_len};
 use fs_read::{Entry, walk};
 
 use crate::ext4_image::{
@@ -44,7 +44,7 @@ impl ByteSource for OperationSource {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
-        self.count_decodes(offset, buf.len() as u64);
+        self.count_decodes(offset, to_len(buf.len()));
         self.image.read_at(offset, buf)
     }
 
@@ -56,7 +56,7 @@ impl ByteSource for OperationSource {
 
 #[test]
 fn ext4_bodies_read_in_the_order_of_their_blocks_decode_each_operation_of_their_content_once() {
-    let operation_len = (FAR_APART_STRIDE_BLOCKS * Ext4Layout::DEFAULT.block_size) as u64;
+    let operation_len = to_len(FAR_APART_STRIDE_BLOCKS * Ext4Layout::DEFAULT.block_size);
     let source = Rc::new(OperationSource::new(far_apart_ext4().bytes, operation_len));
     let entries = walk(Rc::<OperationSource>::clone(&source)).unwrap();
     let decodes_of_the_walk = source.decodes.get();

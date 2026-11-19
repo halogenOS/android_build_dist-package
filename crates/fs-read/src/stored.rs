@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use byte_io::to_len;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredFile {
     pub size: u64,
@@ -22,7 +24,7 @@ impl StoredRun {
     pub fn image_range(&self) -> Range<u64> {
         let len = match self.coding {
             RunCoding::Plain => self.len,
-            RunCoding::Lz4 { stored_len, .. } => stored_len as u64,
+            RunCoding::Lz4 { stored_len, .. } => to_len(stored_len),
         };
         self.image_offset..self.image_offset + len
     }

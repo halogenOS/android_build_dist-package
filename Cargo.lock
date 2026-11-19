@@ -19,6 +19,7 @@ name = "apk-signature"
 version = "0.1.0"
 dependencies = [
  "apk-signature",
+ "byte-io",
  "flate2",
  "sha256",
  "zip",
@@ -468,6 +469,7 @@ dependencies = [
 name = "lzma-sdk-xz"
 version = "0.1.0"
 dependencies = [
+ "byte-io",
  "crc32fast",
  "lzma-rust2",
 ]
@@ -576,6 +578,7 @@ version = "0.1.0"
 dependencies = [
  "blob-fixups",
  "byte-delta",
+ "byte-io",
  "counted",
  "pem-rfc7468",
  "percent-encoding",

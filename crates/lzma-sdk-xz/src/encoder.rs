@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::to_len;
+
 use crate::distance_prices::DistancePrices;
 use crate::length::{LengthPrices, MATCH_LEN_MAX, MATCH_LEN_MIN};
 use crate::match_finder::MatchFinder;
@@ -15,7 +17,7 @@ pub(crate) const FAST_BYTES: u32 = 32;
 pub(crate) const NUM_OPTS: usize = 1 << 11;
 pub(crate) const MARK_LIT: u32 = u32::MAX;
 const CUT_VALUE: u32 = 16 + (FAST_BYTES >> 1);
-const PACK_RESERVE: u64 = NUM_OPTS as u64 * 8;
+const PACK_RESERVE: usize = NUM_OPTS * 8;
 const REP_LEN_COUNT: i32 = 64;
 const NUM_POS_STATES: usize = 1 << PB;
 const START_POS_MODEL_INDEX: u32 = 4;
@@ -195,8 +197,8 @@ impl<'a> LzmaEncoder<'a> {
                         break;
                     }
                     let processed = now_pos - start_pos;
-                    if u64::from(processed) + NUM_OPTS as u64 + 300 >= u64::from(max_unpack_size)
-                        || self.rc.processed() + PACK_RESERVE >= u64::from(max_pack_size)
+                    if u64::from(processed) + to_len(NUM_OPTS) + 300 >= u64::from(max_unpack_size)
+                        || self.rc.processed() + to_len(PACK_RESERVE) >= u64::from(max_pack_size)
                     {
                         break;
                     }

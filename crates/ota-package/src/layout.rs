@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::to_len;
 use release::PackageFacts;
 use zip_records::LOCAL_HEADER_LEN;
 
@@ -79,7 +80,7 @@ impl EntryPlaces {
                 let place = EntryPlace {
                     shape,
                     offset: end,
-                    data_offset: end + entry.local_header().len() as u64,
+                    data_offset: end + to_len(entry.local_header().len()),
                 };
                 end += entry.len_in_file();
                 place
@@ -168,7 +169,7 @@ fn reserved_property_files(shapes: &[EntryShape], payload_metadata_len: u64) -> 
 
 fn python_local_header_len(shape: &EntryShape) -> u64 {
     let zip64 = u128::from(shape.size) * 105 > u128::from(u32::MAX) * 100;
-    (LOCAL_HEADER_LEN + shape.name.len()) as u64 + if zip64 { PYTHON_ZIP64_EXTRA_LEN } else { 0 }
+    to_len(LOCAL_HEADER_LEN + shape.name.len()) + if zip64 { PYTHON_ZIP64_EXTRA_LEN } else { 0 }
 }
 
 pub(crate) fn metadata_listing_itself(
@@ -182,7 +183,7 @@ pub(crate) fn metadata_listing_itself(
             (METADATA_ENTRY, metadata.text.len()),
             (METADATA_PROTO_ENTRY, metadata.proto.len()),
         ]
-        .map(|(name, len)| EntryShape::stored(name, len as u64));
+        .map(|(name, len)| EntryShape::stored(name, to_len(len)));
         EntryPlaces::new([shapes, &metadata_shapes].concat())
     };
     let mut metadata = PackageMetadata::default();

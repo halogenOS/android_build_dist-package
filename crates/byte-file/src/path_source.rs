@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use byte_io::{ByteSource, SourceError};
+use byte_io::{ByteSource, SourceError, to_len};
 
 use crate::FileSource;
 
@@ -30,7 +30,7 @@ impl ByteSource for PathSource {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
-        self.ensure_range(offset, buf.len() as u64)?;
+        self.ensure_range(offset, to_len(buf.len()))?;
         FileSource::open(&self.path)?.read_at(offset, buf)
     }
 

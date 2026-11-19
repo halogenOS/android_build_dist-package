@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 blob-fixups.workspace = true
 byte-delta.workspace = true
+byte-io.workspace = true
 counted.workspace = true
 pem-rfc7468.workspace = true
 percent-encoding.workspace = true

@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fmt;
 use std::rc::Rc;
 
-use byte_io::{Body, BodyPass, BodyReader, READ_PIECE_LEN, Scratch, SourceError};
+use byte_io::{Body, BodyPass, BodyReader, READ_PIECE_LEN, Scratch, SourceError, to_len};
 use release::ApkSignature;
 use zip_records::{ZipReadError, end_record, read_central_directory, read_directory_entries};
 
@@ -111,7 +111,7 @@ pub(crate) fn signed_apk_tail(
     let entry_count = read_directory_entries(&directory)
         .map_err(SignatureError::DirectoryEntries)?
         .len();
-    let directory_start = start_len + records_and_block.len() as u64;
+    let directory_start = start_len + to_len(records_and_block.len());
     let end = end_record(entry_count, directory.len(), directory_start, comment)
         .ok_or(SignatureError::Zip64)?;
     Ok([records_and_block, &directory, &end].concat())
@@ -137,7 +137,7 @@ struct SignedBody {
 
 impl Body for SignedBody {
     fn len(&self) -> u64 {
-        self.offset + self.tail.len() as u64
+        self.offset + to_len(self.tail.len())
     }
 
     fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {
@@ -173,7 +173,7 @@ impl BodyReader for SignedReader<'_> {
                 delivered: self.delivered,
             });
         }
-        self.delivered += read as u64;
+        self.delivered += to_len(read);
         Ok(read)
     }
 }

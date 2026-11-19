@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::to_len;
+
 use super::decode::{Coding, PclusterAlgorithm};
 use super::{CompressedFile, IndexLayout};
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
@@ -227,7 +229,7 @@ impl ClusterIndex {
                 {
                     return Err(file.image.unsupported(UnsupportedLayout::CompactIndexShape));
                 }
-                HEADER_LEN as u64
+                to_len(HEADER_LEN)
             }
         };
         Ok(Self {

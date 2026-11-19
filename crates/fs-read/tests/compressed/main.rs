@@ -5,7 +5,7 @@ mod layouts;
 
 use std::rc::Rc;
 
-use byte_io::{Body, SourceError, read_all};
+use byte_io::{Body, SourceError, read_all, to_len};
 use fs_read::testing::bytes::incompressible;
 use fs_read::testing::erofs_compressed::{
     CompressedImage, Extent, FILE_NAME, Head, IndexKind, Stored, lz4_literals, lz4_repeating,
@@ -33,7 +33,7 @@ impl File {
 
     fn push(&mut self, head: Head, stored: Stored, decoded: &[u8]) {
         self.image.extents.push(Extent {
-            start: self.content.len() as u64,
+            start: to_len(self.content.len()),
             head,
             stored: self.image.stored.len(),
         });
@@ -70,7 +70,7 @@ impl File {
     }
 
     fn finish(mut self) -> (CompressedImage, Vec<u8>) {
-        self.image.size = self.content.len() as u64;
+        self.image.size = to_len(self.content.len());
         (self.image, self.content)
     }
 }
@@ -114,7 +114,7 @@ fn lamfold_content(image: &[u8]) -> Vec<u8> {
     let mut filled = 0;
     while filled < size {
         let read = erofs
-            .read_at(node, filled as u64, &mut content[filled..], &mut cx)
+            .read_at(node, to_len(filled), &mut content[filled..], &mut cx)
             .unwrap();
         assert!(read > 0, "lamfold ends before the size of the file");
         filled += read;

@@ -1,7 +1,7 @@
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
-use byte_io::{ByteSource, u32_le};
+use byte_io::{ByteSource, to_len, u32_le};
 use file_meta::{Metadata, XATTR_INDEX_SECURITY, Xattr};
 use lamfold::NodeId;
 
@@ -89,7 +89,7 @@ impl InodeHead {
     }
 
     fn end_at(&self, image: &ImageBytes) -> Result<u64, FsReadError> {
-        image.add(self.at, (self.inode_size() + self.xattr_area_len()) as u64)
+        image.add(self.at, to_len(self.inode_size() + self.xattr_area_len()))
     }
 
     const fn inode_size(&self) -> usize {
@@ -158,7 +158,7 @@ pub(crate) struct RawErofs {
 impl RawErofs {
     pub(crate) fn open(source: Rc<dyn ByteSource>) -> Result<Self, FsReadError> {
         let image = ImageBytes::new(source, FORMAT);
-        let superblock = image.read(SUPERBLOCK_AT as u64, SUPERBLOCK_LEN)?;
+        let superblock = image.read(to_len(SUPERBLOCK_AT), SUPERBLOCK_LEN)?;
         let block_size_bits = superblock.u8(SB_BLKSZBITS)?;
         if !BLOCK_SIZE_BITS.contains(&block_size_bits) {
             return Err(superblock.corrupt(Corruption::BlockSizeBits {
@@ -245,7 +245,8 @@ impl RawErofs {
         let block_len = match head.layout() {
             LAYOUT_FLAT_PLAIN => size,
             LAYOUT_FLAT_INLINE => {
-                size.saturating_sub(1) / self.block_size as u64 * self.block_size as u64
+                let block_size = to_len(self.block_size);
+                size.saturating_sub(1) / block_size * block_size
             }
             layout => {
                 return Err(head
@@ -289,7 +290,7 @@ impl RawErofs {
                     .unsupported(UnsupportedLayout::XattrAreaWithoutEntries));
             }
             _ => {
-                let area_at = self.image.add(head.at, head.inode_size() as u64)?;
+                let area_at = self.image.add(head.at, to_len(head.inode_size()))?;
                 let area = self.inodes.read(area_at, head.xattr_area_len())?;
                 self.read_xattrs(area.as_view())?
             }

@@ -8,7 +8,7 @@ mod support;
 
 use std::rc::Rc;
 
-use byte_io::read_all;
+use byte_io::{read_all, to_len};
 use file_meta::{CapabilitySet, MetadataError, Xattr};
 use fs_read::testing::{ReadEntry, RecordingSource, read_in_turns, read_walk, source_of};
 use fs_read::{
@@ -20,6 +20,7 @@ use ext4_image::{file_next_to_metadata_ext4, synthetic_ext4, wide_ext4};
 use support::{
     CND_GID, CND_LABEL, CND_UID, ROOT_LABEL, SELINUX_NAME, SHELL_GID, XATTR_INDEX_TRUSTED,
     assert_metadata, cnd_capabilities, find, put, put_u16, put_u32, root_entry, sorted_paths,
+    source_range,
 };
 
 fn assert_corrupt(err: &FsReadError, format: Format, kind: Corruption) {
@@ -119,13 +120,13 @@ fn ext4_walk_without_metadata_yields_the_same_entries() {
 fn ext4_walk_reads_no_whole_file_and_the_body_reads_the_file_on_demand() {
     let (image, at) = file_next_to_metadata_ext4();
     let content = image.bytes[at.clone()].to_vec();
-    let content_at = at.start as u64..at.end as u64;
+    let content_at = source_range(&at);
     let recording = Rc::new(RecordingSource::new(image.bytes));
 
     let entries = walk(Rc::<RecordingSource>::clone(&recording)).unwrap();
     let reads_of_the_walk = recording.read_count();
 
-    assert!(recording.bytes_read_of(&content_at, 0) < content.len() as u64);
+    assert!(recording.bytes_read_of(&content_at, 0) < to_len(content.len()));
     let body = entries
         .iter()
         .find_map(|(path, entry)| match entry {
@@ -133,7 +134,7 @@ fn ext4_walk_reads_no_whole_file_and_the_body_reads_the_file_on_demand() {
             _ => None,
         })
         .unwrap();
-    assert_eq!(body.len(), content.len() as u64);
+    assert_eq!(body.len(), to_len(content.len()));
     assert_eq!(read_all(body.as_ref()).unwrap(), content);
     assert!(recording.bytes_read_of(&content_at, reads_of_the_walk) > 0);
 }

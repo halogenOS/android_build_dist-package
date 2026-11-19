@@ -204,7 +204,7 @@ impl BlockWriter {
         let static_bytes = to_bytes(size.fixed);
         let shortest_bytes = to_bytes(size.dynamic).min(static_bytes);
         match stored {
-            Some(bytes) if bytes.len() as u64 + STORED_LENGTH_BYTES <= shortest_bytes => {
+            Some(bytes) if to_u64(bytes.len()) + STORED_LENGTH_BYTES <= shortest_bytes => {
                 self.bits
                     .send_bits(BlockType::Stored.header(end), BLOCK_HEADER_BITS);
                 self.bits.windup();
@@ -275,7 +275,7 @@ impl BlockWriter {
             .rev()
             .find(|&index| self.bit_lengths.code(BL_ORDER[index]).length != 0)
             .unwrap_or(MIN_BIT_LENGTH_CODES - 2);
-        let header_bits = u64::from(BIT_LENGTH_CODE_BITS) * (max_blindex as u64 + 1)
+        let header_bits = u64::from(BIT_LENGTH_CODE_BITS) * (to_u64(max_blindex) + 1)
             + u64::from(HLIT_BITS + HDIST_BITS + HCLEN_BITS);
         size.dynamic = size.dynamic.wrapping_add(header_bits);
         (max_blindex, size)
@@ -416,4 +416,8 @@ fn for_each_length_run(tree: &Tree, mut on_run: impl FnMut(LengthRun)) {
         prevlen = Some(curlen);
         (max_count, min_count) = limits(nextlen, curlen == nextlen);
     }
+}
+
+fn to_u64(value: usize) -> u64 {
+    u64::try_from(value).expect("a usize of a Rust target fits a u64")
 }

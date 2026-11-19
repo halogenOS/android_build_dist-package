@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use byte_io::{ByteSource, clamp_len};
+use byte_io::{ByteSource, clamp_len, to_len};
 use prost::Message;
 use release::{
     ChunkOperation, ChunkOperationKind, PackageFacts, PackageSignatures, PartitionName,
@@ -120,7 +120,7 @@ impl ListedChunk<'_> {
 
     pub(crate) fn check(self, data: &[u8]) -> Result<(), PackageError> {
         let found_sha256 = Sha256Digest::of(data);
-        let found_size = data.len() as u64;
+        let found_size = to_len(data.len());
         if (found_sha256, found_size) == (self.operation.sha256, self.operation.size) {
             return Ok(());
         }
@@ -180,7 +180,7 @@ impl Payload {
         let data_len = operations.data_len();
         let manifest = manifest(facts, operations, u64::from(message_len))?.encode_to_vec();
         let header = PayloadHeader {
-            manifest_len: manifest.len() as u64,
+            manifest_len: to_len(manifest.len()),
             metadata_signature_len: message_len,
         };
         let metadata = [header.to_bytes().as_slice(), &manifest].concat();
@@ -218,7 +218,7 @@ impl Payload {
         .concat();
         let tail = signatures_message(payload, self.signature_len).encode_to_vec();
         Ok(PayloadFraming {
-            size: head.len() as u64 + self.data_len + tail.len() as u64,
+            size: to_len(head.len()) + self.data_len + to_len(tail.len()),
             head,
             tail,
         })
@@ -286,7 +286,7 @@ fn partition_update(
     let operations = chunks(image.source.len())
         .zip(partition.operations)
         .scan(data_offset, |offset, ((start, len), operation)| {
-            let len = len as u64;
+            let len = to_len(len);
             let install = InstallOperation {
                 r#type: operation_type(operation.kind).into(),
                 data_offset: Some(*offset),

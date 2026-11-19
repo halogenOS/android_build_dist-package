@@ -3,7 +3,7 @@
 use std::fmt;
 use std::rc::Rc;
 
-use crate::{ByteSource, SourceCursor, SourceError};
+use crate::{ByteSource, SourceCursor, SourceError, to_len};
 
 pub trait Body {
     fn len(&self) -> u64;
@@ -50,7 +50,7 @@ impl VecBody {
 
 impl Body for VecBody {
     fn len(&self) -> u64 {
-        self.bytes.len() as u64
+        to_len(self.bytes.len())
     }
 
     fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {

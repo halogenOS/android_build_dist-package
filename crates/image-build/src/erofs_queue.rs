@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use byte_io::clamp_len;
+use byte_io::{clamp_len, to_len};
 use fs_read::StoredRun;
 
 const SEGMENT_LEN: u64 = 16 * 1024 * 1024;
@@ -29,22 +29,22 @@ pub(crate) fn queued_lens(
         while remaining > 0 {
             let read = clamp_len(remaining, QUEUE_LEN - tail);
             tail += read;
-            remaining -= read as u64;
+            remaining -= to_len(read);
             while head < tail {
                 let queued = tail - head;
                 if queued <= block_len && remaining > 0 {
                     break;
                 }
-                let at = queue_start + head as u64;
+                let at = queue_start + to_len(head);
                 let run = runs
                     .next()
-                    .filter(|run| run.file_offset == at && run.len <= queued as u64)
+                    .filter(|run| run.file_offset == at && run.len <= to_len(queued))
                     .ok_or(RunNotAtQueueHead { file_offset: at })?;
                 lens.push(queued);
                 head += clamp_len(run.len, queued);
                 if remaining > 0 && head >= REFILL_HEAD {
                     let moved = head / block_len * block_len;
-                    queue_start += moved as u64;
+                    queue_start += to_len(moved);
                     head -= moved;
                     tail -= moved;
                     break;

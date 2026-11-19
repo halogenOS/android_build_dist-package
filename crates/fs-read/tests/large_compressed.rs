@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use byte_io::Body;
+use byte_io::{Body, to_len};
 use fs_read::testing::RecordingSource;
 use fs_read::testing::erofs_compressed::{
     CompressedImage, Extent, FILE_NAME, Head, IndexKind, Stored, lz4_repeating, repeated,
@@ -37,7 +37,7 @@ fn unit_of(stored: usize) -> [u8; UNIT_LEN] {
 }
 
 fn large_image() -> Vec<u8> {
-    let mut image = CompressedImage::new(SIZE as u64, IndexKind::Full);
+    let mut image = CompressedImage::new(to_len(SIZE), IndexKind::Full);
     image.cluster_bits_above_block = CLUSTER_BITS_ABOVE_BLOCK;
     image.extended_inode = true;
     image.stored = (0..STORED)
@@ -45,7 +45,7 @@ fn large_image() -> Vec<u8> {
         .collect();
     image.extents = (0..CLUSTERS)
         .map(|cluster| Extent {
-            start: (cluster * CLUSTER) as u64,
+            start: to_len(cluster * CLUSTER),
             head: Head::Head1,
             stored: stored_of(cluster),
         })
@@ -127,7 +127,7 @@ fn a_compressed_file_over_4_gib_is_read_whole() {
     let (recording, body) = walk_image(large_image());
     let reads_of_the_walk = recording.read_count();
 
-    assert_eq!(body.len(), SIZE as u64);
+    assert_eq!(body.len(), to_len(SIZE));
     assert_eq!(read_compared(body.as_ref()), SIZE);
-    assert!(longest_read(&recording, reads_of_the_walk) <= BLOCK as u64);
+    assert!(longest_read(&recording, reads_of_the_walk) <= to_len(BLOCK));
 }

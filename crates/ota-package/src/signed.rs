@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::fmt;
 
-use byte_io::{ByteSource, SourceError};
+use byte_io::{ByteSource, SourceError, to_len};
 use prost::Message;
 use release::{ChunkOperation, Signature};
 use sha256::Sha256Digest;
@@ -44,7 +44,7 @@ pub struct SignedPayload {
 
 impl SignedPayload {
     pub fn read(payload: &dyn ByteSource) -> Result<Self, SignedReadError> {
-        let manifest_start = PayloadHeader::LEN as u64;
+        let manifest_start = to_len(PayloadHeader::LEN);
         if payload.len() < manifest_start {
             return Err(SignedReadError::PayloadShort {
                 start: 0,
@@ -126,7 +126,7 @@ fn read_range(payload: &dyn ByteSource, start: u64, len: u64) -> Result<Vec<u8>,
     let bytes = payload
         .read_up_to(start, len)
         .map_err(SignedReadError::Read)?;
-    if (bytes.len() as u64) < len {
+    if to_len(bytes.len()) < len {
         return Err(SignedReadError::PayloadShort { start, len });
     }
     Ok(bytes)

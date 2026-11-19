@@ -17,7 +17,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
-use byte_io::{ByteSource, SourceError};
+use byte_io::{ByteSource, SourceError, to_len};
 
 #[derive(Debug)]
 pub struct FileSource {
@@ -39,7 +39,7 @@ impl ByteSource for FileSource {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError> {
-        self.ensure_range(offset, buf.len() as u64)?;
+        self.ensure_range(offset, to_len(buf.len()))?;
         Ok(self.file.read_exact_at(buf, offset)?)
     }
 
@@ -64,7 +64,7 @@ struct PositionedReader<'file> {
 impl Read for PositionedReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let delivered = self.file.read_at(buf, self.position)?;
-        self.position += delivered as u64;
+        self.position += to_len(delivered);
         Ok(delivered)
     }
 }

@@ -1,3 +1,6 @@
+use std::ops::Range;
+
+use byte_io::to_len;
 use file_meta::{Capability, CapabilitySet, SelinuxLabel};
 use fs_read::{Entry, Walked, WalkedEntry};
 
@@ -44,6 +47,10 @@ pub fn sorted_paths(walked: &Walked) -> Vec<&str> {
     let mut paths: Vec<&str> = walked.entries.iter().map(|e| e.path.as_str()).collect();
     paths.sort_unstable();
     paths
+}
+
+pub fn source_range(range: &Range<usize>) -> Range<u64> {
+    to_len(range.start)..to_len(range.end)
 }
 
 pub fn assert_metadata(

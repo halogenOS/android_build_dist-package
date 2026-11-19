@@ -2,7 +2,7 @@
 
 use std::io::Write;
 
-use crate::{Body, BodyReader, CopyError, Scratch, SourceError, clamp_len};
+use crate::{Body, BodyReader, CopyError, Scratch, SourceError, clamp_len, to_len};
 
 struct LengthCheck {
     declared: u64,
@@ -22,7 +22,7 @@ impl LengthCheck {
     }
 
     fn accept(&mut self, read: usize) -> Result<(), SourceError> {
-        let read = read as u64;
+        let read = to_len(read);
         if read > self.remaining() {
             return Err(SourceError::BodyExceedsLength {
                 declared: self.declared,
@@ -142,7 +142,7 @@ impl<'a> BodyPass<'a> {
         while passed < max && !self.is_finished() {
             let piece = clamp_len(max - passed, buf.len());
             let read = self.reader.read(&mut buf[..piece])?;
-            passed += read as u64;
+            passed += to_len(read);
             visit(&buf[..read])?;
         }
         if self.is_finished() {
@@ -174,7 +174,7 @@ pub fn count_delivered<R: BodyReader>(
         match reader.read(buf)? {
             0 => return Ok(counted),
             read => {
-                counted += read as u64;
+                counted += to_len(read);
                 after_piece(reader);
             }
         }
@@ -188,7 +188,7 @@ pub fn read_all(body: &dyn Body) -> Result<Vec<u8>, SourceError> {
     let mut filled = 0;
     loop {
         if filled == bytes.len() {
-            let remaining = declared.saturating_sub(filled as u64);
+            let remaining = declared.saturating_sub(to_len(filled));
             bytes.resize(filled + next_room(filled, remaining), 0);
         }
         let read = reader.read(&mut bytes[filled..])?;

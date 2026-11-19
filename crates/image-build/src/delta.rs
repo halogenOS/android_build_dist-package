@@ -6,7 +6,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::slice;
 
-use byte_io::{Body, BodyReader, ByteSource, SourceError, clamp_len, read_all};
+use byte_io::{Body, BodyReader, ByteSource, SourceError, clamp_len, read_all, to_len};
 use release::{DeltaFault, DeltaPiece, DeltaPieces, Edit};
 use sha256::{RunningDigest, Sha256Digest};
 
@@ -122,15 +122,15 @@ impl EditedReader<'_> {
             PieceRest::Copy { offset, len } => {
                 let read = clamp_len(*len, buf.len());
                 self.body.fetched.read_at(*offset, &mut buf[..read])?;
-                *offset += read as u64;
-                *len -= read as u64;
+                *offset += to_len(read);
+                *len -= to_len(read);
                 Ok(read)
             }
             PieceRest::Literal(bytes) => BodyReader::read(bytes, buf),
             PieceRest::Fill { byte, len } => {
                 let filled = clamp_len(*len, buf.len());
                 buf[..filled].fill(*byte);
-                *len -= filled as u64;
+                *len -= to_len(filled);
                 Ok(filled)
             }
         }
@@ -209,10 +209,10 @@ mod tests {
         Edit {
             delta: Delta::File {
                 sha256: Sha256Digest::of(&json),
-                size: json.len() as u64,
+                size: to_len(json.len()),
             },
             sha256,
-            size: EDITED.len() as u64,
+            size: to_len(EDITED.len()),
         }
     }
 

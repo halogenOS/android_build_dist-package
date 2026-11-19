@@ -16,7 +16,7 @@ pub fn end_record(
     let count = u16::try_from(entry_count)
         .ok()
         .filter(|&count| count != u16::MAX)?;
-    let directory_len = fit_u32(directory_len as u64)?;
+    let directory_len = fit_u32(directory_len)?;
     let directory_start = fit_u32(directory_start)?;
     let comment_len = u16::try_from(comment.len()).ok()?;
     Some(
@@ -35,8 +35,6 @@ pub fn end_record(
     )
 }
 
-fn fit_u32(value: u64) -> Option<u32> {
-    u32::try_from(value)
-        .ok()
-        .filter(|&value| value != ZIP64_MARK)
+fn fit_u32(value: impl TryInto<u32>) -> Option<u32> {
+    value.try_into().ok().filter(|&value| value != ZIP64_MARK)
 }

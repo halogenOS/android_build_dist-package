@@ -13,12 +13,9 @@ use crate::ext4_image::{
     FAR_APART_FILES, far_apart_content_ranges, far_apart_ext4,
     far_apart_ext4_with_shared_attributes,
 };
+use crate::support::source_range;
 
 const CONTENT_BLOCKS: usize = 4096;
-
-fn source_range(range: &Range<usize>) -> Range<u64> {
-    range.start as u64..range.end as u64
-}
 
 fn reads_overlapping(source: &RecordingSource, area: &Range<usize>) -> Vec<Range<u64>> {
     let area = source_range(area);

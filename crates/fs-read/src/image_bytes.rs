@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use byte_io::{ByteSource, clamp_len};
+use byte_io::{ByteSource, clamp_len, to_len};
 
 use crate::Format;
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
@@ -38,7 +38,7 @@ impl ImageBytes {
 
     fn fetch(&self, at: u64, len: usize) -> Result<Vec<u8>, FsReadError> {
         self.source
-            .ensure_range(at, len as u64)
+            .ensure_range(at, to_len(len))
             .map_err(|_past_the_end| self.corrupt(Corruption::StructureReachesPastEnd))?;
         let mut bytes = vec![0; len];
         self.source.read_at(at, &mut bytes)?;
@@ -60,7 +60,7 @@ impl ImageBytes {
 
     pub(crate) fn locate(&self, base: u64, index: u64, stride: usize) -> Result<u64, FsReadError> {
         let offset = index
-            .checked_mul(stride as u64)
+            .checked_mul(to_len(stride))
             .ok_or_else(|| self.corrupt(Corruption::OffsetOverflows))?;
         self.add(base, offset)
     }
@@ -94,9 +94,9 @@ impl ReadWindow {
     }
 
     fn fetch_start(&self, at: u64, len: usize) -> u64 {
-        let window = self.len as u64;
+        let window = to_len(self.len);
         let skipped = at.checked_rem(window).unwrap_or(0);
-        if skipped.saturating_add(len as u64) <= window {
+        if skipped.saturating_add(to_len(len)) <= window {
             at - skipped
         } else {
             at

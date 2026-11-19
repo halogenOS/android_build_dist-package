@@ -3,7 +3,7 @@
 use std::num::NonZeroUsize;
 
 use crate::transfer::CheckedReader;
-use crate::{Body, Scratch, SourceError};
+use crate::{Body, Scratch, SourceError, to_len};
 
 #[derive(Debug)]
 pub struct ComparisonBuffers {
@@ -41,11 +41,11 @@ pub fn first_difference(
             .take(common_len)
             .position(|(left_byte, right_byte)| left_byte != right_byte);
         if let Some(at) = in_common.or_else(|| (left_len != right_len).then_some(common_len)) {
-            return Ok(Some(offset + at as u64));
+            return Ok(Some(offset + to_len(at)));
         }
         if left_len < left_piece.len() {
             return Ok(None);
         }
-        offset += left_len as u64;
+        offset += to_len(left_len);
     }
 }

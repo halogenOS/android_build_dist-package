@@ -15,6 +15,7 @@ const CONTROL_EOF: u8 = 0;
 const PROPS_BYTE: u8 = (PB * 5 + LP) * 9 + LC;
 
 #[derive(Clone, Copy)]
+#[repr(u8)]
 enum Reset {
     Nothing = 0,
     State = 1,

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::to_len;
+
 use super::CompressedFile;
 use super::decode::{Coding, PclusterAlgorithm};
 use super::index::Extents;
@@ -18,7 +20,7 @@ pub(crate) fn stored_runs(file: &CompressedFile, size: u64) -> Result<Vec<Stored
             .image
             .locate(0, u64::from(extent.blkaddr), file.block_size)?;
         let stored_len = u64::from(extent.blocks)
-            .checked_mul(file.block_size as u64)
+            .checked_mul(to_len(file.block_size))
             .ok_or_else(|| file.image.corrupt(Corruption::OffsetOverflows))?;
         let coding = match extent.coding {
             Coding::Plain if len <= stored_len => RunCoding::Plain,

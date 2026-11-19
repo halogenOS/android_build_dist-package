@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::to_len;
 use fs_read::testing::bytes::{incompressible, put_u16, put_u32};
 use fs_read::testing::erofs_compressed::{
     BLOCK_COUNT_FLAG, CompressedImage, Extent, FULL_BLKADDR, FULL_CLUSTER_OFFSET, FULL_DELTA0,
@@ -28,7 +29,7 @@ fn lz4_image() -> CompressedImage {
     image_of(
         Head::Head1,
         Stored::lz4(lz4_repeating(&UNIT, RUN_LEN), 1),
-        RUN_LEN as u64,
+        to_len(RUN_LEN),
     )
 }
 
@@ -107,7 +108,7 @@ fn a_big_pcluster_of_no_blocks_is_unsupported() {
     let mut image = image_of(
         Head::Head1,
         Stored::lz4(lz4_repeating(&UNIT, 2 * BLOCK), 2),
-        2 * BLOCK as u64,
+        to_len(2 * BLOCK),
     );
     image.big_pclusters = true;
     let mut bytes = image.build();
@@ -132,7 +133,7 @@ fn a_pcluster_compressed_with_another_algorithm_than_lz4_is_unsupported() {
             let mut image = image_of(
                 head,
                 Stored::lz4(lz4_repeating(&UNIT, RUN_LEN), 1),
-                RUN_LEN as u64,
+                to_len(RUN_LEN),
             );
             image.algorithms = id << shift;
             assert_eq!(
@@ -145,7 +146,7 @@ fn a_pcluster_compressed_with_another_algorithm_than_lz4_is_unsupported() {
 
 #[test]
 fn a_file_without_a_head_ends_before_its_size() {
-    let image = CompressedImage::new(RUN_LEN as u64, IndexKind::Full);
+    let image = CompressedImage::new(to_len(RUN_LEN), IndexKind::Full);
     assert_eq!(
         corruption(image.build()),
         Corruption::PclustersEndBeforeFileSize
@@ -157,7 +158,7 @@ const HEAD_OFFSET: u16 = 5000;
 #[test]
 fn heads_that_go_back_in_the_file_are_corrupt() {
     let moved = usize::from(HEAD_OFFSET);
-    let mut image = CompressedImage::new(4 * BLOCK as u64, IndexKind::Full);
+    let mut image = CompressedImage::new(to_len(4 * BLOCK), IndexKind::Full);
     image.stored = vec![
         Stored::lz4(lz4_repeating(&UNIT, BLOCK + moved), 1),
         Stored::plain(incompressible(BLOCK, 1), 1),
@@ -166,7 +167,7 @@ fn heads_that_go_back_in_the_file_are_corrupt() {
     ];
     image.extents = (0..4)
         .map(|n| Extent {
-            start: (n * BLOCK) as u64,
+            start: to_len(n * BLOCK),
             head: if n == 1 { Head::Plain } else { Head::Head1 },
             stored: n,
         })
@@ -202,14 +203,14 @@ fn a_file_longer_than_its_pcluster_can_decode_to_does_not_decode() {
 #[test]
 fn a_pcluster_that_decodes_to_fewer_bytes_than_its_extent_does_not_decode() {
     let mut image = lz4_image();
-    image.size = RUN_LEN as u64 + 1000;
+    image.size = to_len(RUN_LEN) + 1000;
     assert_eq!(corruption(image.build()), Corruption::PclusterDoesNotDecode);
 }
 
 #[test]
 fn a_pcluster_that_decodes_to_more_bytes_than_its_extent_does_not_decode() {
     let mut image = lz4_image();
-    image.size = RUN_LEN as u64 - 1000;
+    image.size = to_len(RUN_LEN) - 1000;
     assert_eq!(corruption(image.build()), Corruption::PclusterDoesNotDecode);
 }
 
@@ -225,7 +226,7 @@ fn a_plain_pcluster_shorter_than_its_extent_does_not_decode() {
     let image = image_of(
         Head::Plain,
         Stored::plain(incompressible(BLOCK, 1), 1),
-        BLOCK as u64 + 1000,
+        to_len(BLOCK) + 1000,
     );
     assert_eq!(corruption(image.build()), Corruption::PclusterDoesNotDecode);
 }

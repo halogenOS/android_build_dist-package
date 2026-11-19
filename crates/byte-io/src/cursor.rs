@@ -3,7 +3,7 @@
 use std::io::{self, Read, Seek, SeekFrom};
 use std::rc::Rc;
 
-use crate::{BodyReader, ByteSource, SourceError, clamp_len};
+use crate::{BodyReader, ByteSource, SourceError, clamp_len, to_len};
 
 pub struct SourceCursor {
     source: Rc<dyn ByteSource>,
@@ -27,7 +27,7 @@ impl BodyReader for SourceCursor {
             return Ok(0);
         }
         self.source.read_at(self.position, &mut buf[..len])?;
-        self.position += len as u64;
+        self.position += to_len(len);
         Ok(len)
     }
 }

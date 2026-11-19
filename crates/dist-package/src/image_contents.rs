@@ -10,7 +10,7 @@ use std::{fmt, io};
 use apk_signature::split_signature;
 use app_import::signed_apk_entries;
 use byte_file::PathSource;
-use byte_io::{Body, ByteSource, Scratch, SourceBody, read_all, to_index};
+use byte_io::{Body, ByteSource, Scratch, SourceBody, read_all, to_index, to_len};
 use dex_import::installed_dex_import_jar;
 use fs_read::Entry;
 use release::{
@@ -162,7 +162,7 @@ fn signapk_difference(blob: &[u8], start: &[u8]) -> Option<SignapkDifference> {
         .zip(start)
         .position(|(made, found)| made != found)
         .or_else(|| (entries.len() != start.len()).then(|| entries.len().min(start.len())))?;
-    Some(SignapkDifference::Bytes { at: at as u64 })
+    Some(SignapkDifference::Bytes { at: to_len(at) })
 }
 
 struct ImageFile<'a> {
@@ -297,7 +297,7 @@ impl ImageFile<'_> {
         let sha256 = Sha256Digest::of(&file);
         let file_listing = Delta::File {
             sha256,
-            size: file.len() as u64,
+            size: to_len(file.len()),
         };
         let inline = Delta::Inline { pieces };
         let json_len = |delta: &Delta| serde_json::to_vec(delta).map(|json| json.len());

@@ -6,7 +6,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use app_import::{AppImportError, signed_apk_entries};
-use byte_io::{Body, SourceError, VecBody, read_all};
+use byte_io::{Body, SourceError, VecBody, read_all, to_len};
 use release::ApkSignature;
 
 use crate::signed::{SignatureError, signed_apk_tail};
@@ -47,7 +47,7 @@ pub(crate) fn installed_apk(
     let bytes = read_all(apk).map_err(AppImportApkError::Read)?;
     let entries = signed_apk_entries(&bytes).map_err(AppImportApkError::Copy)?;
     let tail = signed_apk_tail(
-        entries.records.len() as u64,
+        to_len(entries.records.len()),
         &entries.directory,
         signature,
         &[],
