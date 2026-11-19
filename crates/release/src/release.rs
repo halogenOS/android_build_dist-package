@@ -234,6 +234,24 @@ pub enum Step {
 pub struct Release(ReleaseParts);
 
 impl Release {
+    /// The release built from `parts`, after checks that its images, install steps and sources fit
+    /// together.
+    ///
+    /// # Errors
+    ///
+    /// Fails at the first of these faults:
+    ///
+    /// * an image, or a file of a built image, refers to a source that the release does not list,
+    ///   or to a source of another kind than the one it needs;
+    /// * the delta of a file of a built image does not fit the file it changes, or the signature
+    ///   cut of an APK starts outside its blob;
+    /// * an install step flashes a partition that does not have an image, flashes a partition as
+    ///   logical when it is not in the super partition or the other way round, or updates the
+    ///   super partition of a package that does not have one;
+    /// * a payload partition does not have an image;
+    /// * the release lists a source that none of its images uses, or an image archive without
+    ///   parts;
+    /// * the total length of the release does not fit a `u64`.
     pub fn new(parts: ReleaseParts) -> Result<Self, ReleaseError> {
         for (partition, image) in &parts.images {
             match image {
@@ -272,10 +290,20 @@ impl Release {
     }
 
     /// The release that `text` describes, in any format that this version reads.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `text` is not a release in a format that this version reads, or when its parts
+    /// fail the checks of `Release::new`.
     pub fn from_json(text: &str) -> Result<Self, ReleaseError> {
         Self::new(read_release_parts(text)?)
     }
 
+    /// The release as indented JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of `serde_json` when it cannot write the release.
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(&self.0)
     }
@@ -285,13 +313,25 @@ impl Release {
         &self.0
     }
 
-    /// The source at `index`, which a file of this release names.
+    /// The source at `index`, which a file of this release refers to.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `index` lies past the last source of the release. `Release::new` checks that each
+    /// file of the release refers to one of its sources, so the index of a file never causes this
+    /// panic.
     #[must_use]
     pub fn source(&self, index: SourceIndex) -> &Source {
         &self.0.sources[index.0]
     }
 
-    /// The git repository at `index`, which a git blob of this release names.
+    /// The git repository at `index`, which a git blob of this release refers to.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `index` lies past the last source of the release, or points to a source that is
+    /// not a git repository. `Release::new` checks that each git blob of the release refers to a git
+    /// repository among its sources, so the index of a git blob never causes either panic.
     #[must_use]
     pub fn git_repository(&self, index: SourceIndex) -> &GitRepository {
         self.source(index)

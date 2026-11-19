@@ -5,6 +5,7 @@ use std::error::Error;
 use std::fmt;
 
 use byte_io::SourceError;
+use lzma_sdk_xz::CompressError;
 use release::{ChunkOperation, PartitionName};
 use sha256::Sha256Digest;
 
@@ -24,6 +25,11 @@ pub enum PackageError {
         chunks: usize,
     },
     OperationData(Box<OperationDataDifference>),
+    Compress {
+        partition: PartitionName,
+        index: usize,
+        source: CompressError,
+    },
     SignatureLenTooLarge {
         len: usize,
     },
@@ -91,6 +97,14 @@ impl fmt::Display for PackageError {
                  which has {chunks} chunks"
             ),
             Self::OperationData(difference) => difference.fmt(f),
+            Self::Compress {
+                partition,
+                index,
+                source,
+            } => write!(
+                f,
+                "chunk {index} of the image of {partition} cannot be compressed: {source}"
+            ),
             Self::SignatureLenTooLarge { len } => write!(
                 f,
                 "a payload signature of {len} bytes does not fit the 32 bits of its length"
@@ -124,6 +138,7 @@ impl Error for PackageError {
         match self {
             Self::Read { source, .. } => Some(source),
             Self::ApexInfo(source) => Some(source),
+            Self::Compress { source, .. } => Some(source),
             Self::NotWholeBlocks { .. }
             | Self::OperationCount { .. }
             | Self::OperationData(_)

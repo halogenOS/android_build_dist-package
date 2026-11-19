@@ -15,6 +15,11 @@ pub enum NulPolicy {
 pub struct SelinuxLabel(String);
 
 impl SelinuxLabel {
+    /// The `SELinux` label `label`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `label` is empty or contains a NUL character.
     pub fn new(label: String) -> Result<Self, MetadataError> {
         if label.is_empty() {
             return Err(MetadataError::SelinuxLabelEmpty);
@@ -25,6 +30,11 @@ impl SelinuxLabel {
         Ok(Self(label))
     }
 
+    /// Reads the label in a `security.selinux` value, with or without its ending NUL.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the value is not UTF-8, or when the label is empty or contains a NUL character.
     pub fn from_xattr_value(value: &[u8]) -> Result<Self, MetadataError> {
         let text = value.strip_suffix(&[0]).unwrap_or(value);
         let text = std::str::from_utf8(text).map_err(MetadataError::SelinuxLabelNotUtf8)?;

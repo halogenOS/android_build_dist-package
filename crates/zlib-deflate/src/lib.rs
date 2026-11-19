@@ -10,6 +10,7 @@ mod deflate;
 mod huffman;
 mod level;
 mod tables;
+mod widen;
 
 pub use level::Level;
 

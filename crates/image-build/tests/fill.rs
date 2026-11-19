@@ -79,7 +79,7 @@ fn to_fill<'a>(
                     delta_files
                         .iter()
                         .find(|file| Sha256Digest::of(file) == *sha256)
-                        .map(|file| Rc::new(VecBody::new(file.clone())) as Rc<dyn Body>)
+                        .map(|file| -> Rc<dyn Body> { Rc::new(VecBody::new(file.clone())) })
                         .ok_or("the delta file is missing")
                 },
             )

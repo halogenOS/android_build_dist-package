@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::to_len;
+
 use crate::lzma2;
 
 const STREAM_MAGIC: [u8; 6] = [0xFD, b'7', b'z', b'X', b'Z', 0x00];
@@ -34,14 +36,8 @@ pub(crate) fn write_stream(input: &[u8], dict_size: u32) -> Vec<u8> {
     let index_start = out.len();
     out.push(0x00);
     push_varint(&mut out, 1);
-    push_varint(
-        &mut out,
-        u64::try_from(unpadded_size).expect("a length fits 64 bits"),
-    );
-    push_varint(
-        &mut out,
-        u64::try_from(input.len()).expect("a length fits 64 bits"),
-    );
+    push_varint(&mut out, to_len(unpadded_size));
+    push_varint(&mut out, to_len(input.len()));
     pad_to_four(&mut out, index_start);
     let index = out[index_start..].to_vec();
     push_crc(&mut out, &index);

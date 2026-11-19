@@ -19,6 +19,14 @@ const DATA_DESCRIPTOR_FLAG: u16 = 0x8;
 const STORED: u16 = 0;
 const DEX_ALIGNMENT: usize = 4;
 
+/// The jar that the build installs for `jar`: its entries copied with stored dex files aligned to 4
+/// bytes.
+///
+/// # Errors
+///
+/// Fails when the central directory of `jar` cannot be read, when two entries have the same name,
+/// when a dex file is compressed, when an extra field gets too long, or when the jar needs ZIP64
+/// records.
 pub fn installed_dex_import_jar(jar: &[u8]) -> Result<Vec<u8>, DexImportError> {
     let entries = copy_entries(read_entries(jar).map_err(DexImportError::Read)?)?;
     let mut out = Vec::with_capacity(jar.len());

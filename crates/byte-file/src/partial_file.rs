@@ -17,6 +17,12 @@ pub struct PartialFile {
 }
 
 impl PartialFile {
+    /// Creates a file next to `target` that `commit` moves to `target`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `target` does not have a file name, when something other than a regular file
+    /// is at `target`, or when the partial file cannot be created.
     pub fn create(target: &Path) -> io::Result<Self> {
         let partial = sibling_path(target, PARTIAL_SUFFIX)?;
         ensure_regular_or_absent(target)?;
@@ -29,6 +35,12 @@ impl PartialFile {
         })
     }
 
+    /// Writes the buffered bytes to disk and moves the file to its target.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the bytes cannot be written or synced, or when the file cannot be renamed to its
+    /// target. `commit` then removes the partial file.
     pub fn commit(mut self) -> io::Result<()> {
         self.writer.flush()?;
         self.writer.get_ref().sync_all()?;
@@ -37,6 +49,11 @@ impl PartialFile {
         Ok(())
     }
 
+    /// Removes the partial file and leaves the target as it is.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the partial file exists and cannot be removed.
     pub fn discard(mut self) -> io::Result<()> {
         self.finished = true;
         remove_partial(&self.partial)

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::usize_from_u32;
+
 use crate::encoder::LzmaEncoder;
 use crate::model::{LC, LP, PB};
 
@@ -15,12 +17,23 @@ const CONTROL_EOF: u8 = 0;
 const PROPS_BYTE: u8 = (PB * 5 + LP) * 9 + LC;
 
 #[derive(Clone, Copy)]
-#[repr(u8)]
 enum Reset {
-    Nothing = 0,
-    State = 1,
-    StateAndProps = 2,
-    Dictionary = 3,
+    Nothing,
+    State,
+    StateAndProps,
+    Dictionary,
+}
+
+impl Reset {
+    /// The value of the reset in bits 5 and 6 of the control byte of an LZMA chunk.
+    const fn bits(self) -> u8 {
+        match self {
+            Self::Nothing => 0,
+            Self::State => 1,
+            Self::StateAndProps => 2,
+            Self::Dictionary => 3,
+        }
+    }
 }
 
 pub(crate) fn encode(input: &[u8], dict_size: u32) -> Vec<u8> {
@@ -38,13 +51,13 @@ pub(crate) fn encode(input: &[u8], dict_size: u32) -> Vec<u8> {
             PACK_SIZE_MAX,
             UNPACK_SIZE_MAX,
         );
-        let unpacked_len = usize::try_from(chunk.unpacked_len).expect("usize has 32 bits");
+        let unpacked_len = usize_from_u32(chunk.unpacked_len);
         if unpacked_len == 0 {
             break;
         }
         let stored = chunk.overflowed
             || chunk.packed.len() + 2 >= unpacked_len
-            || chunk.packed.len() > usize::try_from(PACK_SIZE_MAX).expect("usize has 32 bits");
+            || chunk.packed.len() > usize_from_u32(PACK_SIZE_MAX);
         if stored {
             let end = encoder.coded_end();
             for piece in input[end - unpacked_len..end].chunks(COPY_CHUNK_SIZE) {
@@ -70,7 +83,7 @@ pub(crate) fn encode(input: &[u8], dict_size: u32) -> Vec<u8> {
             size_minus_one(unpacked_len).to_be_bytes();
         let [.., packed_high, packed_low] = size_minus_one(chunk.packed.len()).to_be_bytes();
         out.extend_from_slice(&[
-            CONTROL_LZMA | ((reset as u8) << 5) | (unpacked_high & 0x1F),
+            CONTROL_LZMA | (reset.bits() << 5) | (unpacked_high & 0x1F),
             unpacked_mid,
             unpacked_low,
             packed_high,

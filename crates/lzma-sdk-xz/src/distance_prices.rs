@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::usize_from_u32;
+
 use crate::model::{
     ALIGN_BITS, ALIGN_TABLE_SIZE, END_POS_MODEL_INDEX, FULL_DISTANCES, LEN_TO_POS_STATES, Model,
     POS_SLOT_BITS, pos_slot,
 };
 use crate::price::{DIRECT_BIT_PRICE, price, price_0, price_1};
-use crate::range_encoder::index;
 
 const DIST_TABLE_SIZE_MAX: usize = 64;
 const START_POS_MODEL_INDEX: usize = 4;
@@ -24,7 +25,7 @@ impl DistancePrices {
             .find(|&bits| dict_size <= 1 << bits)
             .unwrap_or(32);
         Self {
-            table_size: index(bits * 2),
+            table_size: usize_from_u32(bits * 2),
             align: [0; ALIGN_TABLE_SIZE],
             pos_slot: [[0; DIST_TABLE_SIZE_MAX]; LEN_TO_POS_STATES],
             full: [[0; FULL_DISTANCES]; LEN_TO_POS_STATES],
@@ -32,11 +33,11 @@ impl DistancePrices {
     }
 
     pub(crate) fn price(&self, len_state: usize, distance: u32) -> u32 {
-        let distance_index = index(distance);
+        let distance_index = usize_from_u32(distance);
         if distance_index < FULL_DISTANCES {
             self.full[len_state][distance_index]
         } else {
-            self.pos_slot[len_state][index(pos_slot(distance))]
+            self.pos_slot[len_state][usize_from_u32(pos_slot(distance))]
                 + self.align[distance_index & (ALIGN_TABLE_SIZE - 1)]
         }
     }
@@ -62,7 +63,7 @@ impl DistancePrices {
     pub(crate) fn fill_distances(&mut self, model: &Model) {
         let mut footer_prices = [0u32; FULL_DISTANCES];
         for pair in START_POS_MODEL_INDEX / 2..FULL_DISTANCES / 2 {
-            let slot = index(pos_slot(u32::try_from(pair).expect("below 64")));
+            let slot = usize_from_u32(pos_slot(u32::try_from(pair).expect("below 64")));
             let mut footer_bits = (slot >> 1) - 1;
             let base = (2 | (slot & 1)) << footer_bits;
             let probs = &model.pos_encoders[base * 2..];
@@ -98,7 +99,7 @@ impl DistancePrices {
                 slot_prices[slot * 2 + 1] = total + price_1(prob);
             }
             let mut direct = (END_POS_MODEL_INDEX / 2 - 1 - ALIGN_BITS) * DIRECT_BIT_PRICE;
-            for slot in index(END_POS_MODEL_INDEX / 2)..half_table {
+            for slot in usize_from_u32(END_POS_MODEL_INDEX / 2)..half_table {
                 slot_prices[slot * 2] += direct;
                 slot_prices[slot * 2 + 1] += direct;
                 direct += DIRECT_BIT_PRICE;
@@ -107,8 +108,8 @@ impl DistancePrices {
             let full = &mut self.full[len_state];
             full[..START_POS_MODEL_INDEX].copy_from_slice(&slot_prices[..START_POS_MODEL_INDEX]);
             for distance in (START_POS_MODEL_INDEX..FULL_DISTANCES).step_by(2) {
-                let slot_price =
-                    slot_prices[index(pos_slot(u32::try_from(distance).expect("below 128")))];
+                let slot_price = slot_prices
+                    [usize_from_u32(pos_slot(u32::try_from(distance).expect("below 128")))];
                 full[distance] = slot_price + footer_prices[distance];
                 full[distance + 1] = slot_price + footer_prices[distance + 1];
             }

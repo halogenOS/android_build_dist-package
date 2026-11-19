@@ -33,6 +33,12 @@ impl PayloadHeader {
         bytes
     }
 
+    /// Reads the header at the start of a payload.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `bytes` does not start with the payload magic, or when it declares another major
+    /// version than `PAYLOAD_MAJOR_VERSION`.
     pub fn parse(bytes: &[u8; Self::LEN]) -> Result<Self, HeaderError> {
         let magic = field(bytes, 0);
         if magic != PAYLOAD_MAGIC {

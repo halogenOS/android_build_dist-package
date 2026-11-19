@@ -4,8 +4,9 @@
 // Altered from deflate.c and trees.c of zlib 1.3.2: ported to Rust for the settings of signapk.
 
 use crate::tables::{HEAP_SIZE, MAX_BITS};
+use crate::widen::usize_from_u16;
 
-const LENGTH_SLOTS: usize = MAX_BITS as usize + 1;
+const LENGTH_SLOTS: usize = usize_from_u16(MAX_BITS) + 1;
 const MIN_TREE_CODES: usize = 2;
 
 #[derive(Clone, Copy, Default)]

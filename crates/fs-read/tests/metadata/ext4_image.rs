@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use byte_io::usize_from_u16;
+
 use super::support::{
     CAPABILITY_NAME, CND_GID, CND_LABEL, CND_UID, ROOT_LABEL, SELINUX_NAME, SHELL_GID,
     XATTR_INDEX_SECURITY, cnd_capabilities, put, put_u16, put_u32, to_u16, to_u32,
@@ -59,7 +61,7 @@ const XATTR_ENTRY_VALUE_OFFSET: usize = 0x02;
 pub const XATTR_ENTRY_VALUE_INODE: usize = 0x04;
 const XATTR_ENTRY_VALUE_SIZE: usize = 0x08;
 const XATTR_ENTRY_HEADER_SIZE: usize = 16;
-const BODY_XATTR_AT: usize = BASE_INODE_SIZE + EXTRA_ISIZE as usize;
+const BODY_XATTR_AT: usize = BASE_INODE_SIZE + usize_from_u16(EXTRA_ISIZE);
 pub const BODY_XATTR_ENTRIES_AT: usize = BODY_XATTR_AT + XATTR_MAGIC_SIZE;
 const ALIGNMENT: usize = 4;
 

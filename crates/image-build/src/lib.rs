@@ -44,6 +44,12 @@ pub struct FileToFill<'a> {
 }
 
 impl<'a> FileToFill<'a> {
+    /// A file of the image, with the bytes of `fetched` and the edit in `content`.
+    /// `open_delta_file` opens the delta file of an edit by its SHA-256.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of `open_delta_file`.
     pub fn new<E>(
         path: &'a ImagePath,
         content: &'a Content,
@@ -83,6 +89,14 @@ impl<'a> FileToFill<'a> {
     }
 }
 
+/// Writes the raw image built from `free_bytes` with the bytes of `files` filled in to `out`, and
+/// reports the progress to `on_progress`.
+///
+/// # Errors
+///
+/// Fails when the sparse headers or the filesystem of `free_bytes` cannot be read, when the image
+/// stores a file of `files` in another way than its content expects, when `build_image` cannot
+/// build the bytes of a file, or when `out` fails. `out` may then contain part of the image.
 pub fn build_image(
     free_bytes: Rc<dyn ByteSource>,
     files: &[FileToFill<'_>],

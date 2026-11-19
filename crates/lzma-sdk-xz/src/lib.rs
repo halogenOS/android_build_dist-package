@@ -41,6 +41,11 @@ impl fmt::Display for CompressError {
 
 impl Error for CompressError {}
 
+/// `input` compressed into an xz stream of LZMA2 chunks.
+///
+/// # Errors
+///
+/// Fails when `input` has `u32::MAX` bytes or more.
 pub fn compress(input: &[u8]) -> Result<Vec<u8>, CompressError> {
     let len = u32::try_from(input.len())
         .ok()

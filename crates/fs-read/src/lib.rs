@@ -86,6 +86,12 @@ impl fmt::Display for Format {
 
 pub const FORMAT_NAME: &str = "partition image";
 
+/// The filesystem format of the image that starts with `image`.
+///
+/// # Errors
+///
+/// Fails when `image` starts with neither the erofs nor the ext4 magic, or when its ext4 superblock
+/// has an invalid block size.
 pub fn sniff(image: &[u8]) -> Result<Format, FsReadError> {
     if erofs_raw::magic_word(image) == Some(erofs_raw::MAGIC) {
         return Ok(Format::Erofs);
@@ -102,6 +108,11 @@ pub fn sniff(image: &[u8]) -> Result<Format, FsReadError> {
 
 pub(crate) const SNIFF_LEN: usize = 2048;
 
+/// The filesystem format of the image in `source`, read from its first 2048 bytes.
+///
+/// # Errors
+///
+/// Fails when those bytes cannot be read, or as `sniff` does.
 pub fn sniff_source(source: &dyn ByteSource) -> Result<Format, FsReadError> {
     let mut head = vec![0; clamp_len(source.len(), SNIFF_LEN)];
     source.read_at(0, &mut head)?;
@@ -120,6 +131,12 @@ fn open_filesystem(source: Rc<dyn ByteSource>) -> Result<Filesystem, FsReadError
     })
 }
 
+/// The path and entry of every file, directory and symbolic link in the filesystem image `source`.
+///
+/// # Errors
+///
+/// Fails when the format of `source` is unknown, as `sniff_source` does, or when the filesystem
+/// cannot be read.
 pub fn walk(source: Rc<dyn ByteSource>) -> Result<Vec<(String, Entry)>, FsReadError> {
     let tree = match open_filesystem(source)? {
         Filesystem::Erofs(image) => walk_erofs(image)?,
@@ -132,6 +149,12 @@ pub fn walk(source: Rc<dyn ByteSource>) -> Result<Vec<(String, Entry)>, FsReadEr
         .collect())
 }
 
+/// The entries of the filesystem image `source`, each with its metadata.
+///
+/// # Errors
+///
+/// Fails when the format of `source` is unknown, as `sniff_source` does, or when the filesystem or
+/// the metadata of an entry cannot be read.
 pub fn walk_with_metadata(source: Rc<dyn ByteSource>) -> Result<Walked, FsReadError> {
     match open_filesystem(source)? {
         Filesystem::Erofs(image) => walk_erofs_with_metadata(image),
@@ -147,6 +170,12 @@ enum Lookup {
 }
 
 impl ImageFiles {
+    /// Opens the filesystem image `source` to find files in it by path.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the format of `source` is unknown, as `sniff_source` does, or when the filesystem
+    /// cannot be opened.
     pub fn open(source: Rc<dyn ByteSource>) -> Result<Self, FsReadError> {
         Ok(Self(match open_filesystem(source)? {
             Filesystem::Erofs(image) => Lookup::Erofs(ErofsFiles::open(image)?),
@@ -154,6 +183,11 @@ impl ImageFiles {
         }))
     }
 
+    /// The bytes of the regular file at `path`, or `None` when `path` is not a regular file.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the directories on `path` or the file cannot be read.
     pub fn file(&self, path: &str) -> Result<Option<Rc<dyn Body>>, FsReadError> {
         match &self.0 {
             Lookup::Erofs(files) => files.file(path),
@@ -161,6 +195,12 @@ impl ImageFiles {
         }
     }
 
+    /// Where the image stores the bytes of the regular file at `path`, or `None` when `path` is not
+    /// a regular file.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the directories on `path` or the layout of the file cannot be read.
     pub fn stored_file(&self, path: &str) -> Result<Option<StoredFile>, FsReadError> {
         match &self.0 {
             Lookup::Erofs(files) => files.stored_file(path),

@@ -5,14 +5,15 @@ mod position;
 mod prices;
 mod start;
 
+use byte_io::usize_from_u32;
+
 use crate::encoder::{FAST_BYTES, LzmaEncoder, MARK_LIT, NUM_OPTS};
 use crate::model::{
     LITERAL_NEXT, MATCH_AFTER_LIT, MATCH_NEXT, NUM_REPS, REP_AFTER_LIT, REP_NEXT, SHORT_REP_NEXT,
 };
 use crate::price::INFINITY_PRICE;
-use crate::range_encoder::index;
 
-type Reps = [u32; NUM_REPS as usize];
+type Reps = [u32; usize_from_u32(NUM_REPS)];
 
 #[derive(Clone, Copy)]
 struct Candidate {
@@ -59,7 +60,7 @@ impl LzmaEncoder<'_> {
         let mut cur = 0;
         loop {
             cur += 1;
-            if cur == index(last) {
+            if cur == usize_from_u32(last) {
                 break;
             }
             if cur >= NUM_OPTS - 64 {
@@ -77,7 +78,7 @@ impl LzmaEncoder<'_> {
             last = self.extend_from(cur, position, new_len, num_pairs, last);
         }
 
-        for opt in &mut self.opt[1..=index(last)] {
+        for opt in &mut self.opt[1..=usize_from_u32(last)] {
             opt.price = INFINITY_PRICE;
         }
         self.backward(cur)
@@ -100,7 +101,7 @@ impl LzmaEncoder<'_> {
     fn cheapest_from(&mut self, cur: usize, last: u32) -> usize {
         let mut best = cur;
         let mut best_price = self.opt[cur].price;
-        for at in cur + 1..=index(last) {
+        for at in cur + 1..=usize_from_u32(last) {
             if best_price >= self.opt[at].price {
                 best_price = self.opt[at].price;
                 best = at;
@@ -114,7 +115,7 @@ impl LzmaEncoder<'_> {
 
     fn arrive(&mut self, cur: usize, reps: Reps) -> Reps {
         let step = self.opt[cur];
-        let mut prev = cur - index(step.len);
+        let mut prev = cur - usize_from_u32(step.len);
         let (state, reps) = if step.len == 1 {
             let prev_state = self.opt[prev].state;
             let state = if step.dist == 0 {
@@ -126,7 +127,7 @@ impl LzmaEncoder<'_> {
         } else {
             let dist = step.dist;
             let state = if step.extra != 0 {
-                prev -= index(step.extra);
+                prev -= usize_from_u32(step.extra);
                 if step.extra == 1 && dist >= NUM_REPS {
                     MATCH_AFTER_LIT
                 } else {
@@ -142,10 +143,10 @@ impl LzmaEncoder<'_> {
                 0 => prev_reps,
                 1 => [prev_reps[1], prev_reps[0], prev_reps[2], prev_reps[3]],
                 2 | 3 => [
-                    prev_reps[index(dist)],
+                    prev_reps[usize_from_u32(dist)],
                     prev_reps[0],
                     prev_reps[1],
-                    prev_reps[index(dist ^ 1)],
+                    prev_reps[usize_from_u32(dist ^ 1)],
                 ],
                 _ => [
                     dist - NUM_REPS + 1,
@@ -168,11 +169,11 @@ impl LzmaEncoder<'_> {
             let mut dist = self.opt[cur].dist;
             let mut len = self.opt[cur].len;
             let extra = self.opt[cur].extra;
-            cur -= index(len);
+            cur -= usize_from_u32(len);
             if extra != 0 {
                 wr -= 1;
                 self.opt[wr].len = len;
-                cur -= index(extra);
+                cur -= usize_from_u32(extra);
                 len = extra;
                 if extra == 1 {
                     self.opt[wr].dist = dist;
@@ -199,6 +200,6 @@ impl LzmaEncoder<'_> {
 
 fn common_len(data: &[u8], at: usize, back: usize, from: u32, limit: u32) -> u32 {
     (from..limit)
-        .find(|&len| data[at + index(len)] != data[back + index(len)])
+        .find(|&len| data[at + usize_from_u32(len)] != data[back + usize_from_u32(len)])
         .unwrap_or(limit)
 }

@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use byte_io::{ByteSource, SourceError, to_index, to_len};
+use byte_io::{ByteSource, SourceError, clamp_len, to_len};
 
 use crate::places::find_places;
 use crate::{FileToFill, ImageBuildError};
@@ -14,6 +14,12 @@ pub struct MaskedImage {
     unfree: Vec<Range<u64>>,
 }
 
+/// `image` with zeros in place of the stored bytes of `files`.
+///
+/// # Errors
+///
+/// Fails when the filesystem of `image` cannot be read, or when it does not store a file of `files`
+/// as a regular file of the size of its content.
 pub fn mask_unfree_data(
     image: Rc<dyn ByteSource>,
     files: &[FileToFill<'_>],
@@ -33,8 +39,8 @@ impl MaskedImage {
             .iter()
             .take_while(|range| range.start < end)
         {
-            let start = to_index(range.start.max(offset) - offset);
-            let stop = to_index(range.end.min(end) - offset);
+            let start = clamp_len(range.start.saturating_sub(offset), bytes.len());
+            let stop = clamp_len(range.end - offset, bytes.len());
             bytes[start..stop].fill(0);
         }
     }

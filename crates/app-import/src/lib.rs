@@ -40,6 +40,12 @@ pub struct SignedApkEntries {
     pub directory: Vec<u8>,
 }
 
+/// The records and central directory entries that signapk writes for the entries of `apk`.
+///
+/// # Errors
+///
+/// Fails when the central directory of `apk` cannot be read, when an entry is neither stored nor
+/// deflated, when a deflated entry cannot be inflated, or when an entry needs ZIP64 records.
 pub fn signed_apk_entries(apk: &[u8]) -> Result<SignedApkEntries, AppImportError> {
     let mut entries: Vec<CentralEntry<'_>> = read_entries(apk)
         .map_err(AppImportError::Read)?

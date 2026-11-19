@@ -16,6 +16,12 @@ use update_metadata::{
 use crate::operation::operation_kind;
 use crate::package::{FOOTER_LEN, FOOTER_MARK};
 
+/// The whole-file signature in the zip comment `comment` of a signed OTA package.
+///
+/// # Errors
+///
+/// Fails when the footer at the end of `comment` is malformed or points outside the comment, or
+/// when the bytes it points to are not a signature.
 pub fn comment_signature(comment: &[u8]) -> Result<Signature, SignedReadError> {
     let malformed = || SignedReadError::CommentMalformed { len: comment.len() };
     let footer_start = comment
@@ -43,6 +49,13 @@ pub struct SignedPayload {
 }
 
 impl SignedPayload {
+    /// Reads the manifest and the two signatures of the signed payload `payload`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `payload` cannot be read or is shorter than the parts that its header and its
+    /// manifest declare, when the header, the manifest or a signature message cannot be parsed, or
+    /// when a signature message does not have exactly one signature.
     pub fn read(payload: &dyn ByteSource) -> Result<Self, SignedReadError> {
         let manifest_start = to_len(PayloadHeader::LEN);
         if payload.len() < manifest_start {
@@ -60,9 +73,9 @@ impl SignedPayload {
             read_range(payload, manifest_start, header.manifest_len)?.as_slice(),
         )
         .map_err(SignedReadError::Manifest)?;
-        let metadata_signature_start = manifest_start + header.manifest_len;
+        let metadata_signature_start = end_of(manifest_start, header.manifest_len)?;
         let metadata_signature_len = u64::from(header.metadata_signature_len);
-        let data_start = metadata_signature_start + metadata_signature_len;
+        let data_start = end_of(metadata_signature_start, metadata_signature_len)?;
         let metadata_signature = only_signature(&read_range(
             payload,
             metadata_signature_start,
@@ -70,7 +83,7 @@ impl SignedPayload {
         )?)?;
         let payload_signature = only_signature(&read_range(
             payload,
-            data_start + manifest.signatures_offset(),
+            end_of(data_start, manifest.signatures_offset())?,
             manifest.signatures_size(),
         )?)?;
         Ok(Self {
@@ -81,6 +94,12 @@ impl SignedPayload {
     }
 }
 
+/// The operations of `update` as chunk operations.
+///
+/// # Errors
+///
+/// Fails at the first operation that is not a replace operation, or whose data length is missing or
+/// whose SHA-256 is not 32 bytes long.
 pub fn chunk_operations(update: &PartitionUpdate) -> Result<Vec<ChunkOperation>, SignedReadError> {
     update
         .operations
@@ -130,6 +149,13 @@ fn read_range(payload: &dyn ByteSource, start: u64, len: u64) -> Result<Vec<u8>,
         return Err(SignedReadError::PayloadShort { start, len });
     }
     Ok(bytes)
+}
+
+/// The end of the `len` bytes at `start` of the payload.
+fn end_of(start: u64, len: u64) -> Result<u64, SignedReadError> {
+    start
+        .checked_add(len)
+        .ok_or(SignedReadError::PayloadShort { start, len })
 }
 
 #[derive(Debug)]

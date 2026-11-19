@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use byte_io::{ByteSource, clamp_len, to_len};
+use byte_io::{ByteSource, clamp_len, to_len, u64_from_u32};
 use prost::Message;
 use release::{
     ChunkOperation, ChunkOperationKind, PackageFacts, PackageSignatures, PartitionName,
@@ -22,7 +22,7 @@ use crate::operation::{operation_data, operation_type};
 use crate::{OperationDataDifference, PackageError};
 
 const BLOCK_SIZE: u32 = 4096;
-const BLOCK_LEN: u64 = BLOCK_SIZE as u64;
+const BLOCK_LEN: u64 = u64_from_u32(BLOCK_SIZE);
 const CHUNK_LEN: usize = 2 * 1024 * 1024;
 
 pub struct PayloadImage {
@@ -41,6 +41,12 @@ struct PartitionOperations<'a> {
 }
 
 impl<'a> PayloadOperations<'a> {
+    /// The operations of the payload images `images`, as `listed` lists them by partition.
+    ///
+    /// # Errors
+    ///
+    /// Fails when an image is not a whole number of blocks, or when the operations listed for its
+    /// partition do not match the number of its chunks.
     pub fn new(
         images: Vec<PayloadImage>,
         listed: &'a BTreeMap<PartitionName, Vec<ChunkOperation>>,
@@ -142,9 +148,20 @@ pub struct PayloadChunk<'a> {
 }
 
 impl<'a> PayloadChunk<'a> {
-    #[must_use]
-    pub fn into_operation_data(self) -> (ListedChunk<'a>, Vec<u8>) {
-        (self.listed, operation_data(self.listed.kind(), self.bytes))
+    /// The listed chunk and the operation data for its bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the bytes of the chunk cannot be compressed.
+    pub fn into_operation_data(self) -> Result<(ListedChunk<'a>, Vec<u8>), PackageError> {
+        let data = operation_data(self.listed.kind(), self.bytes).map_err(|source| {
+            PackageError::Compress {
+                partition: self.listed.partition.clone(),
+                index: self.listed.index,
+                source,
+            }
+        })?;
+        Ok((self.listed, data))
     }
 }
 

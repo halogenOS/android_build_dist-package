@@ -4,13 +4,24 @@ use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::SourceError;
+use crate::{SourceError, to_len};
 
 pub trait ByteSource {
     fn len(&self) -> u64;
 
+    /// Fills `buf` with the bytes from `offset`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when those bytes end past the end of the source or cannot be read.
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), SourceError>;
 
+    /// Reads bytes from `offset`, at most `len` of them.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the `len` bytes from `offset` end past the end of the source, or when the bytes
+    /// cannot be read.
     fn read_up_to(&self, offset: u64, len: u64) -> Result<Vec<u8>, SourceError>;
 
     #[must_use]
@@ -18,6 +29,11 @@ pub trait ByteSource {
         self.len() == 0
     }
 
+    /// Checks that the `len` bytes from `offset` lie inside the source.
+    ///
+    /// # Errors
+    ///
+    /// Returns `SourceError::PastEnd` when they end past `len()` or their end does not fit a `u64`.
     fn ensure_range(&self, offset: u64, len: u64) -> Result<(), SourceError> {
         let size = self.len();
         match offset.checked_add(len) {
@@ -32,15 +48,20 @@ pub fn clamp_len(len: u64, limit: usize) -> usize {
     usize::try_from(len).map_or(limit, |len| len.min(limit))
 }
 
-#[must_use]
-pub fn to_index(offset: u64) -> usize {
-    usize::try_from(offset).expect("an offset into bytes in memory fits in usize")
-}
-
-/// The length or count of bytes held in memory, as the `u64` that a `ByteSource` uses for sizes.
-#[must_use]
-pub fn to_len(len: usize) -> u64 {
-    u64::try_from(len).expect("a length of bytes in memory fits in u64")
+/// `offset` as an index into `len` bytes in memory.
+///
+/// # Errors
+///
+/// Returns `SourceError::PastEnd` when `offset` lies past the end of those bytes.
+pub fn index_within(offset: u64, len: usize) -> Result<usize, SourceError> {
+    usize::try_from(offset)
+        .ok()
+        .filter(|&index| index <= len)
+        .ok_or(SourceError::PastEnd {
+            offset,
+            len: 0,
+            size: to_len(len),
+        })
 }
 
 pub const READ_PIECE_LEN: NonZeroUsize = NonZeroUsize::new(64 * 1024).expect("64 KiB is not zero");
@@ -92,6 +113,11 @@ pub struct SliceSource {
 }
 
 impl SliceSource {
+    /// The `len` bytes of `source` from `start`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when those bytes end past the end of `source`.
     pub fn new(source: Rc<dyn ByteSource>, start: u64, len: u64) -> Result<Self, SourceError> {
         source.ensure_range(start, len)?;
         Ok(Self { source, start, len })

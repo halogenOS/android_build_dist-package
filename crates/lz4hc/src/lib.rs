@@ -46,6 +46,12 @@ impl fmt::Display for CompressError {
 
 impl Error for CompressError {}
 
+/// Compresses the longest start of `input` that fits an LZ4 block of `capacity` bytes, at LZ4 HC
+/// level 9.
+///
+/// # Errors
+///
+/// Fails when `capacity` is 0, or when `input` is longer than `0x7E00_0000` bytes.
 pub fn compress_level_9_to_fit(
     input: &[u8],
     capacity: usize,

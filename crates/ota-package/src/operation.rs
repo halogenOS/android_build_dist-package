@@ -5,17 +5,21 @@ use std::io::Write;
 
 use bzip2::Compression;
 use bzip2::write::BzEncoder;
+use lzma_sdk_xz::CompressError;
 use release::ChunkOperationKind;
 use update_metadata::install_operation::Type;
 
-#[must_use]
-pub fn operation_data(kind: ChunkOperationKind, chunk: Vec<u8>) -> Vec<u8> {
+/// The data of a chunk operation of `kind` for the image bytes `chunk`.
+///
+/// # Errors
+///
+/// Fails for `ChunkOperationKind::ReplaceXz` when `chunk` has `u32::MAX` bytes or more. The xz
+/// compressor compresses fewer bytes at once.
+pub fn operation_data(kind: ChunkOperationKind, chunk: Vec<u8>) -> Result<Vec<u8>, CompressError> {
     match kind {
-        ChunkOperationKind::Replace => chunk,
-        ChunkOperationKind::ReplaceBz => bzip2_level_9(&chunk),
-        ChunkOperationKind::ReplaceXz => {
-            lzma_sdk_xz::compress(&chunk).expect("a chunk is below 4 GiB")
-        }
+        ChunkOperationKind::Replace => Ok(chunk),
+        ChunkOperationKind::ReplaceBz => Ok(bzip2_level_9(&chunk)),
+        ChunkOperationKind::ReplaceXz => lzma_sdk_xz::compress(&chunk),
     }
 }
 

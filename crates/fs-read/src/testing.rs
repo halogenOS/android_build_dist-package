@@ -35,6 +35,11 @@ pub struct ReadWalkedEntry<M = Metadata> {
 }
 
 impl Entry {
+    /// The entry, with the bytes of a file read.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the body of a file cannot be read.
     #[must_use]
     pub fn read(&self) -> ReadEntry {
         match self {
@@ -78,6 +83,12 @@ pub fn ext4_head(log_block_size: u32) -> Vec<u8> {
     head
 }
 
+/// Reads `body` through two readers open at the same time, one byte from each in turn, and returns
+/// the bytes of each reader.
+///
+/// # Panics
+///
+/// Panics when `body` cannot be opened twice or a reader fails.
 #[must_use]
 pub fn read_in_turns(body: &dyn Body) -> (Vec<u8>, Vec<u8>) {
     let mut first = body.open().expect("the body can be opened");
@@ -95,6 +106,12 @@ pub fn read_in_turns(body: &dyn Body) -> (Vec<u8>, Vec<u8>) {
     }
 }
 
+/// The content of `stored`, read from its runs in `image`.
+///
+/// # Panics
+///
+/// Panics when an offset or a length of `stored` does not fit a `usize`, when a run lies outside
+/// `image` or the content, or when a compressed run cannot be decompressed.
 #[must_use]
 pub fn read_runs(image: &[u8], stored: &StoredFile) -> Vec<u8> {
     let to_usize = |value: u64| usize::try_from(value).unwrap();

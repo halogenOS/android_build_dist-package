@@ -92,6 +92,13 @@ impl<'a> CheckedReader<'a> {
     }
 }
 
+/// Passes the bytes of `body` to `visit` piece by piece, using `scratch`, and returns the number of
+/// bytes passed.
+///
+/// # Errors
+///
+/// Fails when `body` cannot be read or returns another number of bytes than its length, or returns
+/// the error of `visit`.
 pub fn visit_pieces<E: From<SourceError>>(
     body: &dyn Body,
     scratch: &mut Scratch,
@@ -100,6 +107,12 @@ pub fn visit_pieces<E: From<SourceError>>(
     BodyPass::open(body)?.visit_next(u64::MAX, scratch, visit)
 }
 
+/// Copies the bytes of `body` into `sink` and returns how many it copied.
+///
+/// # Errors
+///
+/// Fails when `body` cannot be read or returns another number of bytes than its length, or when
+/// `sink` fails. `sink` may then contain part of the body.
 pub fn copy_body(
     body: &dyn Body,
     sink: &mut dyn Write,
@@ -115,6 +128,11 @@ pub struct BodyPass<'a> {
 }
 
 impl<'a> BodyPass<'a> {
+    /// Starts a pass over the bytes of `body`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `body` cannot be opened.
     pub fn open(body: &'a dyn Body) -> Result<Self, SourceError> {
         Ok(Self {
             reader: CheckedReader::open(body)?,
@@ -131,6 +149,13 @@ impl<'a> BodyPass<'a> {
         self.reader.remaining() == 0
     }
 
+    /// Passes the next bytes of the body to `visit`, at most `max` of them, and returns how many it
+    /// passed.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the body cannot be read or returns another number of bytes than its length, or
+    /// returns the error of `visit`.
     pub fn visit_next<E: From<SourceError>>(
         &mut self,
         max: u64,
@@ -151,6 +176,13 @@ impl<'a> BodyPass<'a> {
         Ok(passed)
     }
 
+    /// Copies the next bytes of the body into `sink`, at most `max` of them, and returns how many
+    /// it copied.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the body cannot be read or returns another number of bytes than its length, or
+    /// when `sink` fails. `sink` may then contain part of those bytes.
     pub fn copy_next(
         &mut self,
         max: u64,
@@ -163,6 +195,12 @@ impl<'a> BodyPass<'a> {
     }
 }
 
+/// Reads `reader` to its end, calls `after_piece` after each piece, and returns the number of bytes
+/// read.
+///
+/// # Errors
+///
+/// Fails when `reader` fails.
 pub fn count_delivered<R: BodyReader>(
     reader: &mut R,
     scratch: &mut Scratch,
@@ -181,6 +219,11 @@ pub fn count_delivered<R: BodyReader>(
     }
 }
 
+/// The bytes of `body`.
+///
+/// # Errors
+///
+/// Fails when `body` cannot be read or returns another number of bytes than its length.
 pub fn read_all(body: &dyn Body) -> Result<Vec<u8>, SourceError> {
     let declared = body.len();
     let mut reader = CheckedReader::open(body)?;

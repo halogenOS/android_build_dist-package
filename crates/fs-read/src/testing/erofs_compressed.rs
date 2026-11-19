@@ -240,8 +240,8 @@ fn compact_index(first_at: usize, slots: &[Slot], big: bool) -> Vec<u8> {
 }
 
 const META_BLOCK: usize = 1;
-const ROOT_NID: u64 = 1;
-const FILE_NID: u64 = 2;
+const ROOT_NID: u16 = 1;
+const FILE_NID: u16 = 2;
 pub const FILE_NAME: &str = "file";
 const MAP_HEADER_ALIGNMENT: usize = 8;
 
@@ -362,7 +362,7 @@ impl CompressedImage {
 
     #[must_use]
     pub fn layout(&self) -> ImageLayout {
-        let file_inode_at = META_BLOCK * BLOCK + usize::try_from(FILE_NID).unwrap() * INODE_SLOT;
+        let file_inode_at = META_BLOCK * BLOCK + usize::from(FILE_NID) * INODE_SLOT;
         let inode_len = self.file_inode().to_bytes().len();
         let header_at = (file_inode_at + inode_len + self.xattr_area_len())
             .next_multiple_of(MAP_HEADER_ALIGNMENT);
@@ -498,7 +498,7 @@ impl CompressedImage {
         let layout = self.layout();
         let mut image = vec![0; layout.blocks * BLOCK];
         Superblock {
-            root_nid: u16::try_from(ROOT_NID).unwrap(),
+            root_nid: ROOT_NID,
             inodes: 2,
             blocks: layout.blocks,
             meta_block: META_BLOCK,
@@ -513,17 +513,17 @@ impl CompressedImage {
         let directory = directory_block(&[
             DirEntry {
                 name: ".",
-                nid: ROOT_NID,
+                nid: u64::from(ROOT_NID),
                 file_type: FileType::Directory,
             },
             DirEntry {
                 name: "..",
-                nid: ROOT_NID,
+                nid: u64::from(ROOT_NID),
                 file_type: FileType::Directory,
             },
             DirEntry {
                 name: FILE_NAME,
-                nid: FILE_NID,
+                nid: u64::from(FILE_NID),
                 file_type: FileType::Regular,
             },
         ]);

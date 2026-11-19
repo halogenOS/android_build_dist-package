@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::ops::Range;
 use std::str::FromStr;
 
@@ -5,12 +6,9 @@ use crate::MetadataError;
 
 macro_rules! capabilities {
     ($($variant:ident = $number:literal, $name:literal;)+) => {
-        #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-        #[repr(u8)]
+        #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
         pub enum Capability {
-            $(
-                $variant = $number,
-            )+
+            $($variant,)+
         }
 
         impl Capability {
@@ -20,6 +18,13 @@ macro_rules! capabilities {
             pub const fn name(self) -> &'static str {
                 match self {
                     $(Self::$variant => $name,)+
+                }
+            }
+
+            #[must_use]
+            pub const fn number(self) -> u8 {
+                match self {
+                    $(Self::$variant => $number,)+
                 }
             }
         }
@@ -70,12 +75,20 @@ capabilities! {
     CheckpointRestore = 40, "CHECKPOINT_RESTORE";
 }
 
-impl Capability {
-    #[must_use]
-    pub const fn number(self) -> u8 {
-        self as u8
+/// Orders capabilities by their numbers.
+impl Ord for Capability {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.number().cmp(&other.number())
     }
+}
 
+impl PartialOrd for Capability {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Capability {
     const fn mask(self) -> u64 {
         1 << self.number()
     }
@@ -112,6 +125,11 @@ const fn word_bytes(index: usize) -> Range<usize> {
 }
 
 impl CapabilitySet {
+    /// The set of the capabilities whose bits are set in `bits`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `bits` sets a bit that none of the capabilities uses.
     pub fn from_bits(bits: u64) -> Result<Self, MetadataError> {
         let known: Self = Capability::ALL.iter().copied().collect();
         if bits & !known.0 == 0 {
@@ -136,6 +154,11 @@ impl CapabilitySet {
         self.0 & capability.mask() != 0
     }
 
+    /// The set of the capabilities in `names`, spelled as the kernel spells them, such as `CHOWN`.
+    ///
+    /// # Errors
+    ///
+    /// Fails for an unknown name or a name given twice.
     pub fn from_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Self, MetadataError> {
         let mut set = Self::default();
         for name in names {
@@ -170,6 +193,12 @@ impl CapabilitySet {
         value
     }
 
+    /// Reads the capabilities in a `security.capability` value of revision 2.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `value` is not 20 bytes long, has another revision, has other flags than the
+    /// effective flag, sets inheritable capabilities or unknown bits, or does not set a capability.
     pub fn from_xattr_value(value: &[u8]) -> Result<Self, MetadataError> {
         let value: &[u8; XATTR_CAPS_SZ_2] = value
             .try_into()

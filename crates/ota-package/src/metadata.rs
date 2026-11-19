@@ -244,6 +244,12 @@ pub(crate) fn key_value_line(key: &str, value: &str) -> String {
     [key, "=", value, "\n"].concat()
 }
 
+/// The build of each partition in the postcondition of the OTA metadata `metadata_proto`.
+///
+/// # Errors
+///
+/// Fails when `metadata_proto` cannot be decoded, or when a partition state in it has an invalid
+/// name or invalid build values.
 pub fn read_partition_builds(
     metadata_proto: &[u8],
 ) -> Result<BTreeMap<PartitionName, PartitionBuild>, PartitionStateError> {

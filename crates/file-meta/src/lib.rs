@@ -24,6 +24,12 @@ pub struct Metadata {
 }
 
 impl Metadata {
+    /// The metadata of a file from the mode, the owner and the extended attributes of its inode.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the `SELinux` label or the capabilities in `xattrs` cannot be read, or when
+    /// `xattrs` has one of them twice.
     pub fn from_inode<'a>(
         inode_mode: u16,
         uid: u32,

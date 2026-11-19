@@ -4,6 +4,11 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// `target` with `suffix` added to the end of its file name.
+///
+/// # Errors
+///
+/// Fails when `target` does not have a file name, such as `/` or a path that ends in `..`.
 pub fn sibling_path(target: &Path, suffix: &str) -> io::Result<PathBuf> {
     let mut name = target
         .file_name()

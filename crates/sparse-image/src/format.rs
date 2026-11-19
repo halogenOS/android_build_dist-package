@@ -3,6 +3,8 @@
 
 use std::fmt::{self, Display, Formatter};
 
+use byte_io::usize_from_u16;
+
 use crate::SparseImageError;
 
 const MAGIC: u32 = 0xed26_ff3a;
@@ -122,7 +124,9 @@ impl FileHeader {
         .concat()
     }
 
-    pub(crate) fn parse(bytes: &[u8; FILE_HEADER_LEN as usize]) -> Result<Self, SparseImageError> {
+    pub(crate) fn parse(
+        bytes: &[u8; usize_from_u16(FILE_HEADER_LEN)],
+    ) -> Result<Self, SparseImageError> {
         let header = Self {
             header_len: field16(bytes, 8),
             chunk_header_len: field16(bytes, 10),
@@ -157,9 +161,11 @@ pub struct ChunkHeader {
 }
 
 impl ChunkHeader {
+    /// The header of a chunk of `blocks` blocks of `block_len` bytes after a header of
+    /// `CHUNK_HEADER_LEN` bytes, or `None` when its total length passes `u32::MAX`.
     #[must_use]
-    pub fn new(kind: ChunkType, blocks: u32, file: &FileHeader) -> Option<Self> {
-        let total_len = u64::from(file.chunk_header_len) + kind.data_len(blocks, file.block_len);
+    pub fn new(kind: ChunkType, blocks: u32, block_len: u32) -> Option<Self> {
+        let total_len = u64::from(CHUNK_HEADER_LEN) + kind.data_len(blocks, block_len);
         Some(Self {
             kind,
             blocks,
@@ -179,7 +185,7 @@ impl ChunkHeader {
     }
 
     pub(crate) fn parse(
-        bytes: &[u8; CHUNK_HEADER_LEN as usize],
+        bytes: &[u8; usize_from_u16(CHUNK_HEADER_LEN)],
         index: u32,
     ) -> Result<Self, SparseImageError> {
         let code = field16(bytes, 0);
@@ -200,4 +206,33 @@ fn field16<const N: usize>(bytes: &[u8; N], at: usize) -> u16 {
 
 fn field32<const N: usize>(bytes: &[u8; N], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BLOCK_LEN: u32 = 4096;
+
+    #[test]
+    fn a_raw_chunk_is_at_most_as_long_as_a_u32_counts() {
+        for blocks in [1_048_574, 1_048_575] {
+            assert_eq!(
+                ChunkHeader::new(ChunkType::Raw, blocks, BLOCK_LEN).map(|chunk| chunk.total_len),
+                Some(12 + blocks * BLOCK_LEN)
+            );
+        }
+        assert_eq!(ChunkHeader::new(ChunkType::Raw, 1_048_576, BLOCK_LEN), None);
+    }
+
+    #[test]
+    fn a_dont_care_chunk_counts_every_u32_of_blocks() {
+        for blocks in [u32::MAX - 1, u32::MAX] {
+            assert_eq!(
+                ChunkHeader::new(ChunkType::DontCare, blocks, BLOCK_LEN)
+                    .map(|chunk| chunk.total_len),
+                Some(12)
+            );
+        }
+    }
 }

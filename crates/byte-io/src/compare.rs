@@ -21,6 +21,12 @@ impl ComparisonBuffers {
     }
 }
 
+/// The offset of the first byte in which `left` and `right` differ, or `None` when both have the
+/// same bytes. The end of the shorter body counts as a difference.
+///
+/// # Errors
+///
+/// Fails when a body cannot be read or returns another number of bytes than its length.
 pub fn first_difference(
     left: &dyn Body,
     right: &dyn Body,

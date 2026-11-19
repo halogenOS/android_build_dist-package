@@ -26,6 +26,11 @@ pub struct FileSource {
 }
 
 impl FileSource {
+    /// Opens the file at `path` for reads at any offset.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file cannot be opened or its metadata cannot be read.
     pub fn open(path: &Path) -> io::Result<Self> {
         let file = File::open(path)?;
         let len = file.metadata()?.len();

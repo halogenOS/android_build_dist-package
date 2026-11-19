@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::{to_len, usize_from_u32};
+
 pub(crate) type Prob = u16;
 
 const BIT_MODEL_TOTAL_BITS: u32 = 11;
@@ -29,7 +31,7 @@ impl RangeEncoder {
     }
 
     pub(crate) fn processed(&self) -> u64 {
-        u64::try_from(self.bytes.len()).expect("a length fits 64 bits") + self.cache_size
+        to_len(self.bytes.len()) + self.cache_size
     }
 
     pub(crate) fn encode_bit(&mut self, prob: &mut Prob, bit: u32) {
@@ -62,7 +64,7 @@ impl RangeEncoder {
         for shift in (0..num_bits).rev() {
             let bit = (symbol >> shift) & 1;
             self.encode_bit(&mut probs[node], bit);
-            node = (node << 1) | index(bit);
+            node = (node << 1) | usize_from_u32(bit);
         }
     }
 
@@ -73,7 +75,7 @@ impl RangeEncoder {
             let bit = rest & 1;
             rest >>= 1;
             self.encode_bit(&mut probs[node], bit);
-            node = (node << 1) | index(bit);
+            node = (node << 1) | usize_from_u32(bit);
         }
     }
 
@@ -83,7 +85,7 @@ impl RangeEncoder {
         let mut matched = u32::from(match_byte);
         while symbol < 0x1_0000 {
             matched <<= 1;
-            let prob = &mut probs[index(offset + (matched & offset) + (symbol >> 8))];
+            let prob = &mut probs[usize_from_u32(offset + (matched & offset) + (symbol >> 8))];
             let bit = (symbol >> 7) & 1;
             symbol <<= 1;
             offset &= !(matched ^ symbol);
@@ -121,8 +123,4 @@ impl RangeEncoder {
             self.cache_size += 1;
         }
     }
-}
-
-pub(crate) fn index(value: u32) -> usize {
-    usize::try_from(value).expect("usize has at least 32 bits")
 }

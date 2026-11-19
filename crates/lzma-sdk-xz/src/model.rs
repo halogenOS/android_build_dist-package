@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::usize_from_u32;
+
 use crate::length::LengthModel;
 use crate::range_encoder::{PROB_INIT, Prob};
 
@@ -37,7 +39,7 @@ pub(crate) fn is_literal_state(state: usize) -> bool {
 #[derive(Clone)]
 pub(crate) struct Model {
     pub(crate) state: usize,
-    pub(crate) reps: [u32; NUM_REPS as usize],
+    pub(crate) reps: [u32; usize_from_u32(NUM_REPS)],
     pub(crate) pos_align: [Prob; ALIGN_TABLE_SIZE],
     pub(crate) is_rep: [Prob; NUM_STATES],
     pub(crate) is_rep_g0: [Prob; NUM_STATES],
@@ -56,7 +58,7 @@ impl Model {
     pub(crate) fn new() -> Self {
         Self {
             state: 0,
-            reps: [1; NUM_REPS as usize],
+            reps: [1; usize_from_u32(NUM_REPS)],
             pos_align: [PROB_INIT; ALIGN_TABLE_SIZE],
             is_rep: [PROB_INIT; NUM_STATES],
             is_rep_g0: [PROB_INIT; NUM_STATES],
@@ -85,11 +87,11 @@ impl Model {
 
 fn literal_coder_start(position: u32, previous: u8) -> usize {
     let context = ((position << 8) + u32::from(previous)) & LP_MASK;
-    3 * (usize::try_from(context).expect("usize has at least 32 bits") << LC)
+    3 * (usize_from_u32(context) << LC)
 }
 
 pub(crate) fn len_to_pos_state(len: u32) -> usize {
-    usize::try_from((len - 2).min(3)).expect("a length state is below 4")
+    usize_from_u32((len - 2).min(3))
 }
 
 pub(crate) fn pos_slot(distance: u32) -> u32 {

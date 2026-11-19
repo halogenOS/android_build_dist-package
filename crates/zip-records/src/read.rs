@@ -69,11 +69,18 @@ pub struct DirectoryEntry<'a> {
 }
 
 pub struct CentralDirectory<'a> {
-    pub start: u32,
+    /// The bytes of the tail that come before the central directory.
+    pub bytes_before: &'a [u8],
     pub entries: Vec<DirectoryEntry<'a>>,
     pub comment: &'a [u8],
 }
 
+/// The entries of the central directory of the zip archive `jar`.
+///
+/// # Errors
+///
+/// Fails when `jar` does not have an end record of a central directory, needs ZIP64 records, or is
+/// too short for the records that it declares.
 pub fn read_entries(jar: &[u8]) -> Result<Vec<CentralEntry<'_>>, ZipReadError> {
     read_central_directory(jar, 0)?
         .entries
@@ -83,6 +90,12 @@ pub fn read_entries(jar: &[u8]) -> Result<Vec<CentralEntry<'_>>, ZipReadError> {
 }
 
 /// Reads the central directory of a zip whose bytes from `tail_start` to its end are `tail`.
+///
+/// # Errors
+///
+/// Fails when `tail` does not have an end record of a central directory, when the directory needs
+/// ZIP64 records or starts before `tail_start`, or when `tail` is too short for the records that it
+/// declares.
 pub fn read_central_directory(
     tail: &[u8],
     tail_start: u64,
@@ -101,18 +114,25 @@ pub fn read_central_directory(
         .checked_sub(tail_start)
         .and_then(|at| usize::try_from(at).ok())
         .ok_or(ZipReadError::Truncated)?;
-    let mut central = Fields::at(tail, start_in_tail)?;
+    let (bytes_before, rest) = tail
+        .split_at_checked(start_in_tail)
+        .ok_or(ZipReadError::Truncated)?;
+    let mut central = Fields { rest };
     let entries = (0..count)
         .map(|_| read_directory_entry(&mut central))
         .collect::<Result<_, _>>()?;
     Ok(CentralDirectory {
-        start,
+        bytes_before,
         entries,
         comment,
     })
 }
 
 /// Reads entries of a central directory that follow each other up to the end of `entries`.
+///
+/// # Errors
+///
+/// Fails when an entry ends past the end of `entries`.
 pub fn read_directory_entries(entries: &[u8]) -> Result<Vec<DirectoryEntry<'_>>, ZipReadError> {
     let mut fields = Fields { rest: entries };
     core::iter::from_fn(|| (!fields.rest.is_empty()).then(|| read_directory_entry(&mut fields)))

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Zlib
 // Altered from deflate.c and trees.c of zlib 1.3.2: ported to Rust for the settings of signapk.
 
+use crate::widen::{usize_from_u8, usize_from_u16};
+
 pub(crate) const WINDOW_BITS: usize = 15;
 pub(crate) const MEM_LEVEL: usize = 8;
 
@@ -111,36 +113,36 @@ const fn build_code_tables() -> CodeTables {
     };
     let mut length: u16 = 0;
     let mut code: u8 = 0;
-    while (code as usize) < LENGTH_CODES - 1 {
-        tables.base_length[code as usize] = length;
+    while usize_from_u8(code) < LENGTH_CODES - 1 {
+        tables.base_length[usize_from_u8(code)] = length;
         let mut n = 0;
-        while n < 1 << EXTRA_LBITS[code as usize] {
-            tables.length_code[length as usize] = code;
+        while n < 1 << EXTRA_LBITS[usize_from_u8(code)] {
+            tables.length_code[usize_from_u16(length)] = code;
             length += 1;
             n += 1;
         }
         code += 1;
     }
-    let longest_match_length = length as usize - 1;
+    let longest_match_length = usize_from_u16(length) - 1;
     tables.length_code[longest_match_length] = code;
     let mut distance: u16 = 0;
     code = 0;
     while code < DIRECT_DISTANCE_CODES {
-        tables.base_dist[code as usize] = distance;
+        tables.base_dist[usize_from_u8(code)] = distance;
         let mut n = 0;
-        while n < 1 << EXTRA_DBITS[code as usize] {
-            tables.dist_code[distance as usize] = code;
+        while n < 1 << EXTRA_DBITS[usize_from_u8(code)] {
+            tables.dist_code[usize_from_u16(distance)] = code;
             distance += 1;
             n += 1;
         }
         code += 1;
     }
     distance >>= 7;
-    while (code as usize) < DISTANCE_CODES {
-        tables.base_dist[code as usize] = distance << 7;
+    while usize_from_u8(code) < DISTANCE_CODES {
+        tables.base_dist[usize_from_u8(code)] = distance << 7;
         let mut n = 0;
-        while n < 1 << (EXTRA_DBITS[code as usize] - 7) {
-            tables.dist_code[256 + distance as usize] = code;
+        while n < 1 << (EXTRA_DBITS[usize_from_u8(code)] - 7) {
+            tables.dist_code[256 + usize_from_u16(distance)] = code;
             distance += 1;
             n += 1;
         }

@@ -8,6 +8,12 @@ use crate::{ByteSource, SourceCursor, SourceError, to_len};
 pub trait Body {
     fn len(&self) -> u64;
 
+    /// Opens a reader for the bytes of the body, from the start.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the bytes of the body cannot be read, for example when its file cannot be
+    /// opened.
     fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError>;
 
     #[must_use]
@@ -23,6 +29,11 @@ impl fmt::Debug for dyn Body + '_ {
 }
 
 pub trait BodyReader {
+    /// Reads the next bytes into `buf` and returns how many it read, 0 at the end of the body.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the next bytes cannot be read.
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, SourceError>;
 }
 

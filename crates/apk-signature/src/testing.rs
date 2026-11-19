@@ -182,12 +182,23 @@ pub fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .position(|window| window == needle)
 }
 
+/// The offset of the local record of the signature file for `signer` in `apk`.
+///
+/// # Panics
+///
+/// Panics when `apk` does not have the file `META-INF/<signer>.SF`.
 #[must_use]
 pub fn first_signature_file_at(apk: &[u8], signer: &str) -> usize {
     let name = format!("META-INF/{signer}.SF");
     find_bytes(apk, name.as_bytes()).expect("the file has the signature file") - LOCAL_HEADER_LEN
 }
 
+/// Sets the local header offset in the last central directory header of `name` in `apk` to
+/// `offset`.
+///
+/// # Panics
+///
+/// Panics when `name` does not occur in `apk`.
 pub fn set_local_header_offset(apk: &mut [u8], name: &str, offset: u32) {
     let name_at = apk
         .windows(name.len())

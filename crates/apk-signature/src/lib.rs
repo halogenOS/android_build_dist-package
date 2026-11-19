@@ -37,6 +37,14 @@ struct ZipEntryStart {
     start: u64,
 }
 
+/// Splits `signed` at the first byte that the signer wrote into the APK, and returns that offset
+/// with the bytes from it to the end.
+///
+/// # Errors
+///
+/// Fails when `signed` is not a zip archive or does not have a signature, when two entries have the
+/// same name, when a record follows the signature files, or when the signature starts past the end
+/// of `signed`.
 pub fn split_signature(signed: &[u8]) -> Result<SignaturePart<'_>, SplitError> {
     let mut archive = ZipArchive::new(Cursor::new(signed)).map_err(NotSigned::NotAZip)?;
     if archive.has_duplicate_names() {

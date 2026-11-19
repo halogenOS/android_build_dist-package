@@ -4,6 +4,11 @@ use crate::{CapabilitySet, Metadata, Mode, SelinuxLabel};
 
 pub const VENDOR_FILE_LABEL: &str = "u:object_r:vendor_file:s0";
 
+/// The metadata of a file with these fields.
+///
+/// # Panics
+///
+/// Panics when `label` is not a valid `SelinuxLabel`.
 #[must_use]
 pub fn metadata(
     mode: u16,

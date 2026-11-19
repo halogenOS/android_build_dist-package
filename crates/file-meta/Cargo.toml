@@ -10,5 +10,8 @@ serde.workspace = true
 [features]
 testing = []
 
+[dev-dependencies]
+file-meta = { workspace = true, features = ["testing"] }
+
 [lints]
 workspace = true

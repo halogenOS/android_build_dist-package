@@ -3,12 +3,19 @@
 
 use std::rc::Rc;
 
-use byte_io::{ByteSource, SourceError, clamp_len, to_len};
+use byte_io::{ByteSource, SourceError, clamp_len, index_within, to_len};
 
 use crate::SparseImageError;
 use crate::format::ChunkType;
 use crate::sparse_file::{SparseFile, read_sparse_file};
 
+/// The raw image of `source`: the blocks of a sparse image written out, or `source` itself when it
+/// is not sparse.
+///
+/// # Errors
+///
+/// Fails when `source` starts with the sparse magic but is not a sparse image that
+/// `read_sparse_file` can read.
 pub fn raw_image(source: Rc<dyn ByteSource>) -> Result<Rc<dyn ByteSource>, SparseImageError> {
     match read_sparse_file(&*source)? {
         Some(sparse) => Ok(Rc::new(SparseImage::read(source, &sparse)?)),
@@ -99,7 +106,7 @@ impl SparseImage {
         match piece.chunk.bytes {
             ChunkBytes::Raw { at } => self.source.read_at(at + piece.offset, buf)?,
             ChunkBytes::Fill(fill) => {
-                let phase = usize::try_from(piece.offset % 4).expect("a remainder of 4 fits");
+                let phase = index_within(piece.offset % 4, fill.len())?;
                 for (byte, value) in buf.iter_mut().zip(fill.iter().cycle().skip(phase)) {
                     *byte = *value;
                 }
@@ -119,9 +126,7 @@ impl ByteSource for SparseImage {
         self.ensure_range(offset, to_len(buf.len()))?;
         let mut rest = buf;
         for piece in self.pieces(offset, to_len(rest.len())) {
-            let (part, after) = rest.split_at_mut(
-                usize::try_from(piece.len).expect("a piece is no longer than the buffer"),
-            );
+            let (part, after) = rest.split_at_mut(index_within(piece.len, rest.len())?);
             self.read_piece(&piece, part)?;
             rest = after;
         }

@@ -93,6 +93,12 @@ pub struct Inode {
 }
 
 impl Inode {
+    /// The bytes of the inode, in its compact or its extended form.
+    ///
+    /// # Panics
+    ///
+    /// Panics for a compact inode whose size does not fit a `u32`, or whose link count, user or
+    /// group does not fit a `u16`.
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         let layout = self.layout.number() << FORMAT_LAYOUT_SHIFT;
@@ -169,6 +175,11 @@ pub struct DirEntry<'a> {
     pub file_type: FileType,
 }
 
+/// The erofs directory block built from `entries`, in their order.
+///
+/// # Panics
+///
+/// Panics when the entries and their names do not fit one block.
 #[must_use]
 pub fn directory_block(entries: &[DirEntry<'_>]) -> Vec<u8> {
     let names_at = entries.len() * DIRENT_LEN;

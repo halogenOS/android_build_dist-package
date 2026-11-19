@@ -14,6 +14,13 @@ pub struct FileBody {
 }
 
 impl FileBody {
+    /// The regular file at `path`, or `None` when `path` is missing or is something else, such as a
+    /// directory or a symbolic link.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the metadata of `path` cannot be read for another reason than a missing path, or
+    /// when the file cannot be opened.
     pub fn find(path: &Path) -> io::Result<Option<Self>> {
         match fs::symlink_metadata(path) {
             Ok(metadata) if metadata.is_file() => Self::from_metadata(path, &metadata).map(Some),

@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use byte_io::ByteSource;
+use byte_io::{ByteSource, usize_from_u16};
 
 use crate::SparseImageError;
 use crate::format::{CHUNK_HEADER_LEN, ChunkHeader, ChunkType, FILE_HEADER_LEN, FileHeader};
@@ -36,6 +36,8 @@ pub struct SparseChunk {
 /// Reads the file header and the chunks of the sparse image in `source`, or `None` when `source`
 /// does not start with the sparse magic.
 ///
+/// # Errors
+///
 /// Fails for a sparse image whose version, header lengths or block length the format does not
 /// allow, whose chunk lengths do not match their kind, whose chunks end past the end of `source`,
 /// or whose chunks do not add up to the block count in its header.
@@ -46,7 +48,7 @@ pub fn read_sparse_file(source: &dyn ByteSource) -> Result<Option<SparseFile>, S
     if !FileHeader::has_magic(&start) {
         return Ok(None);
     }
-    let mut head = [0; FILE_HEADER_LEN as usize];
+    let mut head = [0; usize_from_u16(FILE_HEADER_LEN)];
     source
         .read_at(0, &mut head)
         .map_err(SparseImageError::ReadFileHeader)?;
@@ -80,7 +82,7 @@ fn read_chunk(
     at: u64,
 ) -> Result<SparseChunk, SparseImageError> {
     let read = |source| SparseImageError::ReadChunk { index, source };
-    let mut head = [0; CHUNK_HEADER_LEN as usize];
+    let mut head = [0; usize_from_u16(CHUNK_HEADER_LEN)];
     source.read_at(at, &mut head).map_err(read)?;
     let chunk = ChunkHeader::parse(&head, index)?;
     let data_at = at + u64::from(header.chunk_header_len);

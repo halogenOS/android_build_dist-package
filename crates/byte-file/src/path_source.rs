@@ -15,6 +15,11 @@ pub struct PathSource {
 }
 
 impl PathSource {
+    /// A source that opens the file at `path` again for each read.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file cannot be opened or its metadata cannot be read.
     pub fn open(path: &Path) -> io::Result<Self> {
         let len = File::open(path)?.metadata()?.len();
         Ok(Self {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use byte_io::{Body, BodyPass, READ_PIECE_LEN, Scratch, SourceError, to_index, to_len};
+use byte_io::{Body, BodyPass, READ_PIECE_LEN, Scratch, SourceError, index_within, to_len};
 
 pub(crate) struct ContentWindow<'a> {
     content: &'a dyn Body,
@@ -36,12 +36,12 @@ impl<'a> ContentWindow<'a> {
                     })?;
             self.kept_start = offset;
         } else if offset - self.kept_start > to_len(self.kept.len()) / 2 {
-            let dropped = to_index(offset - self.kept_start);
+            let dropped = index_within(offset - self.kept_start, self.kept.len())?;
             self.kept.copy_within(dropped.., 0);
             self.kept.truncate(self.kept.len() - dropped);
             self.kept_start = offset;
         }
-        let start = to_index(offset - self.kept_start);
+        let start = index_within(offset - self.kept_start, self.kept.len())?;
         let missing = (start + len).saturating_sub(self.kept.len());
         let kept = &mut self.kept;
         let _inside_the_length =

@@ -12,6 +12,11 @@ pub struct Mode(u16);
 impl Mode {
     const PERMISSION_MASK: u16 = 0o7777;
 
+    /// The permission bits `bits`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `bits` sets a bit outside `0o7777`.
     pub const fn new(bits: u16) -> Result<Self, MetadataError> {
         if bits & !Self::PERMISSION_MASK == 0 {
             Ok(Self(bits))

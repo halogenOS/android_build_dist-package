@@ -35,6 +35,13 @@ pub struct OtaPackage<'a> {
 }
 
 impl<'a> OtaPackage<'a> {
+    /// The parts of the OTA package that `package` describes, around the operation data of
+    /// `operations`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the APEX info of `package` cannot be decoded, or when the payload or the zip
+    /// archive of the package cannot be laid out with the lengths of the signatures in `package`.
     pub fn new(
         package: &'a Package,
         operations: &PayloadOperations<'_>,
@@ -128,6 +135,11 @@ impl<'a> OtaPackage<'a> {
         &self.head
     }
 
+    /// Adds the operation data `data` of `chunk` to the payload digest.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `data` has another length or SHA-256 than the operation that `chunk` lists.
     pub fn take_data(&mut self, chunk: ListedChunk<'_>, data: &[u8]) -> Result<(), PackageError> {
         chunk.check(data)?;
         self.payload_digest.update(data);
@@ -165,6 +177,12 @@ impl<'a> OtaPackage<'a> {
     }
 }
 
+/// Writes the OTA package to `out` in order, with the operation data that `workers` threads build.
+///
+/// # Errors
+///
+/// Fails when the package cannot be laid out, as `OtaPackage::new` does, when a chunk cannot be
+/// read or compressed, or when the data of a chunk differs from the operation that lists it.
 pub fn write_on_threads(
     package: &Package,
     operations: &PayloadOperations<'_>,
@@ -177,7 +195,8 @@ pub fn write_on_threads(
         workers,
         operations.chunks(),
         PayloadChunk::into_operation_data,
-        |(chunk, data)| {
+        |operation_data| {
+            let (chunk, data) = operation_data?;
             ota_package.take_data(chunk, &data)?;
             out(&data);
             Ok(())

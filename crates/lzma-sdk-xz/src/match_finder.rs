@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::range_encoder::index;
+use byte_io::usize_from_u32;
 
 const HASH_2_SIZE: usize = 1 << 10;
 const HASH_3_SIZE: usize = 1 << 16;
@@ -24,7 +24,7 @@ const fn crc_table() -> [u32; 256] {
             r = (r >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(r & 1));
             bit += 1;
         }
-        table[byte as usize] = r;
+        table[usize_from_u32(byte)] = r;
         byte += 1;
     }
     table
@@ -54,8 +54,8 @@ impl<'a> MatchFinder<'a> {
             match_max_len,
             cut_value,
             hash_mask,
-            hash: vec![EMPTY; FIX_4_HASH_SIZE + index(hash_mask) + 1],
-            son: vec![EMPTY; 2 * index(cyclic_size)],
+            hash: vec![EMPTY; FIX_4_HASH_SIZE + usize_from_u32(hash_mask) + 1],
+            son: vec![EMPTY; 2 * usize_from_u32(cyclic_size)],
         }
     }
 
@@ -64,7 +64,7 @@ impl<'a> MatchFinder<'a> {
     }
 
     pub(crate) fn position(&self) -> usize {
-        index(self.pos - 1)
+        usize_from_u32(self.pos - 1)
     }
 
     pub(crate) fn available(&self) -> u32 {
@@ -94,13 +94,13 @@ impl<'a> MatchFinder<'a> {
 
         let reach = self.cyclic_size.min(pos);
         let starts_match =
-            |distance: u32| distance < reach && data[cur - index(distance)] == data[cur];
+            |distance: u32| distance < reach && data[cur - usize_from_u32(distance)] == data[cur];
         let mut count = 0;
         let found = if starts_match(d2) {
             distances[0] = 2;
             distances[1] = d2 - 1;
             count = 2;
-            if data[cur - index(d2) + 2] == data[cur + 2] {
+            if data[cur - usize_from_u32(d2) + 2] == data[cur + 2] {
                 Some(d2)
             } else if starts_match(d3) {
                 distances[3] = d3 - 1;
@@ -152,24 +152,24 @@ impl<'a> MatchFinder<'a> {
     fn hashes(&self, cur: usize) -> (usize, usize, usize) {
         let data = self.data;
         let temp = CRC[usize::from(data[cur])] ^ u32::from(data[cur + 1]);
-        let h2 = index(temp) & (HASH_2_SIZE - 1);
+        let h2 = usize_from_u32(temp) & (HASH_2_SIZE - 1);
         let temp = temp ^ (u32::from(data[cur + 2]) << 8);
-        let h3 = index(temp) & (HASH_3_SIZE - 1);
+        let h3 = usize_from_u32(temp) & (HASH_3_SIZE - 1);
         let hv = (temp ^ (CRC[usize::from(data[cur + 3])] << CRC_SHIFT)) & self.hash_mask;
-        (h2, h3, index(hv))
+        (h2, h3, usize_from_u32(hv))
     }
 
     fn extend(&self, cur: usize, distance: u32, len: u32, len_limit: u32) -> u32 {
-        let back = cur - index(distance);
+        let back = cur - usize_from_u32(distance);
         (len..len_limit)
-            .find(|&at| self.data[back + index(at)] != self.data[cur + index(at)])
+            .find(|&at| self.data[back + usize_from_u32(at)] != self.data[cur + usize_from_u32(at)])
             .unwrap_or(len_limit)
     }
 
     fn node(&self, delta: u32) -> usize {
-        let delta = index(delta);
+        let delta = usize_from_u32(delta);
         let slot = if self.cyclic_pos < delta {
-            self.cyclic_pos + index(self.cyclic_size) - delta
+            self.cyclic_pos + usize_from_u32(self.cyclic_size) - delta
         } else {
             self.cyclic_pos - delta
         };
@@ -195,14 +195,18 @@ impl<'a> MatchFinder<'a> {
         while oldest < cur_match {
             let delta = pos - cur_match;
             let pair = self.node(delta);
-            let back = cur - index(delta);
+            let back = cur - usize_from_u32(delta);
             let mut len = len0.min(len1);
             let pair0 = self.son[pair];
-            if data[back + index(len)] == data[cur + index(len)] {
+            if data[back + usize_from_u32(len)] == data[cur + usize_from_u32(len)] {
                 len += 1;
-                if len != len_limit && data[back + index(len)] == data[cur + index(len)] {
+                if len != len_limit
+                    && data[back + usize_from_u32(len)] == data[cur + usize_from_u32(len)]
+                {
                     len += 1;
-                    while len != len_limit && data[back + index(len)] == data[cur + index(len)] {
+                    while len != len_limit
+                        && data[back + usize_from_u32(len)] == data[cur + usize_from_u32(len)]
+                    {
                         len += 1;
                     }
                 }
@@ -218,7 +222,7 @@ impl<'a> MatchFinder<'a> {
                     }
                 }
             }
-            if data[back + index(len)] < data[cur + index(len)] {
+            if data[back + usize_from_u32(len)] < data[cur + usize_from_u32(len)] {
                 self.son[ptr1] = cur_match;
                 cur_match = self.son[pair + 1];
                 ptr1 = pair + 1;
@@ -251,11 +255,13 @@ impl<'a> MatchFinder<'a> {
         while oldest < cur_match {
             let delta = pos - cur_match;
             let pair = self.node(delta);
-            let back = cur - index(delta);
+            let back = cur - usize_from_u32(delta);
             let mut len = len0.min(len1);
-            if data[back + index(len)] == data[cur + index(len)] {
+            if data[back + usize_from_u32(len)] == data[cur + usize_from_u32(len)] {
                 len += 1;
-                while len != len_limit && data[back + index(len)] == data[cur + index(len)] {
+                while len != len_limit
+                    && data[back + usize_from_u32(len)] == data[cur + usize_from_u32(len)]
+                {
                     len += 1;
                 }
                 if len == len_limit {
@@ -264,7 +270,7 @@ impl<'a> MatchFinder<'a> {
                     return;
                 }
             }
-            if data[back + index(len)] < data[cur + index(len)] {
+            if data[back + usize_from_u32(len)] < data[cur + usize_from_u32(len)] {
                 self.son[ptr1] = cur_match;
                 cur_match = self.son[pair + 1];
                 ptr1 = pair + 1;
@@ -287,7 +293,7 @@ impl<'a> MatchFinder<'a> {
     fn move_pos(&mut self) {
         self.pos += 1;
         self.cyclic_pos += 1;
-        if self.cyclic_pos == index(self.cyclic_size) {
+        if self.cyclic_pos == usize_from_u32(self.cyclic_size) {
             self.cyclic_pos = 0;
         }
     }

@@ -1,15 +1,17 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use byte_io::usize_from_u32;
+
 use super::prices::{literal_step_price, pure_rep_price, rep0_price, short_rep_price};
 use super::{Candidate, Reps, common_len};
+
 use crate::encoder::{FAST_BYTES, LzmaEncoder, NUM_OPTS};
 use crate::model::{
     LIT_AFTER_MATCH, LIT_AFTER_REP, LITERAL_NEXT, MATCH_NEXT, NUM_REPS, PB_MASK, REP_NEXT,
     is_literal_state, len_to_pos_state,
 };
 use crate::price::{INFINITY_PRICE, matched_literal_price, price_0, price_1};
-use crate::range_encoder::index;
 
 struct PricingOrigin<'a> {
     data: &'a [u8],
@@ -30,7 +32,7 @@ impl PricingOrigin<'_> {
     }
 
     fn match_byte(&self) -> u8 {
-        self.data[self.at - index(self.reps[0])]
+        self.data[self.at - usize_from_u32(self.reps[0])]
     }
 }
 
@@ -58,7 +60,7 @@ impl LzmaEncoder<'_> {
         last: u32,
     ) -> u32 {
         let step = self.opt[cur];
-        let pos_state = index(position & PB_MASK);
+        let pos_state = usize_from_u32(position & PB_MASK);
         let is_match = self.model.is_match[step.state][pos_state];
         let match_price = step.price + price_1(is_match);
         let origin = PricingOrigin {
@@ -100,7 +102,7 @@ impl LzmaEncoder<'_> {
     }
 
     fn offer_next_literal(&mut self, origin: &PricingOrigin<'_>, base: u32) -> Option<NextLiteral> {
-        let next_at = index(origin.cur) + 1;
+        let next_at = usize_from_u32(origin.cur) + 1;
         let next_price = self.opt[next_at].price;
         let repeats = origin.match_byte() == origin.cur_byte();
         if (next_price < INFINITY_PRICE && repeats) || base > next_price {
@@ -123,7 +125,7 @@ impl LzmaEncoder<'_> {
     }
 
     fn offer_next_short_rep(&mut self, origin: &PricingOrigin<'_>) {
-        let next_at = index(origin.cur) + 1;
+        let next_at = usize_from_u32(origin.cur) + 1;
         let next = self.opt[next_at];
         if is_literal_state(origin.state)
             && origin.match_byte() == origin.cur_byte()
@@ -138,7 +140,7 @@ impl LzmaEncoder<'_> {
 
     fn offer_literal_then_rep0(&mut self, origin: &PricingOrigin<'_>, literal_price: u32) -> u32 {
         let (data, at) = (origin.data, origin.at);
-        let back = at - index(origin.reps[0]);
+        let back = at - usize_from_u32(origin.reps[0]);
         if origin.match_byte() == origin.cur_byte()
             || origin.num_avail_full <= 2
             || data[at + 1] != data[back + 1]
@@ -149,13 +151,13 @@ impl LzmaEncoder<'_> {
         let limit = (FAST_BYTES + 1).min(origin.num_avail_full);
         let len = common_len(data, at, back, 3, limit);
         let state = LITERAL_NEXT[origin.state];
-        let pos_state = index((origin.position + 1) & PB_MASK);
+        let pos_state = usize_from_u32((origin.position + 1) & PB_MASK);
         let rep_len = len - 1;
         let price = literal_price
             + rep0_price(&self.model, state, pos_state)
             + self.rep_len_prices.price(pos_state, rep_len);
         self.offer(
-            index(origin.cur + len),
+            usize_from_u32(origin.cur + len),
             Candidate {
                 price,
                 len: rep_len,
@@ -171,7 +173,7 @@ impl LzmaEncoder<'_> {
         let mut farthest = 0;
         let mut start_len = 2;
         for (rep_index, &rep) in origin.reps.iter().enumerate() {
-            let back = at - index(rep);
+            let back = at - usize_from_u32(rep);
             if data[at] != data[back] || data[at + 1] != data[back + 1] {
                 continue;
             }
@@ -182,7 +184,7 @@ impl LzmaEncoder<'_> {
                 + pure_rep_price(&self.model, rep_index, origin.state, origin.pos_state);
             for shorter in (2..=len).rev() {
                 self.offer(
-                    index(origin.cur + shorter),
+                    usize_from_u32(origin.cur + shorter),
                     Candidate {
                         price: base + self.rep_len_prices.price(origin.pos_state, shorter),
                         len: shorter,
@@ -238,7 +240,7 @@ impl LzmaEncoder<'_> {
                 + self.len_prices.price(origin.pos_state, len)
                 + self.distance_prices.price(len_to_pos_state(len), distance);
             self.offer(
-                index(origin.cur + len),
+                usize_from_u32(origin.cur + len),
                 Candidate {
                     price,
                     len,
@@ -249,7 +251,7 @@ impl LzmaEncoder<'_> {
             if len == self.matches[offs] {
                 let longest = MatchBeforeLiteral {
                     len,
-                    back: origin.at - index(distance) - 1,
+                    back: origin.at - usize_from_u32(distance) - 1,
                     dist: distance + NUM_REPS,
                     price,
                     state: MATCH_NEXT[origin.state],
@@ -275,26 +277,30 @@ impl LzmaEncoder<'_> {
         let limit = (len + 1 + FAST_BYTES).min(origin.num_avail_full);
         let checked = len + 3;
         if checked > limit
-            || data[at + index(checked) - 2] != data[back + index(checked) - 2]
-            || data[at + index(checked) - 1] != data[back + index(checked) - 1]
+            || data[at + usize_from_u32(checked) - 2] != data[back + usize_from_u32(checked) - 2]
+            || data[at + usize_from_u32(checked) - 1] != data[back + usize_from_u32(checked) - 1]
         {
             return 0;
         }
         let rep_len = common_len(data, at, back, checked, limit) - len - 1;
 
-        let literal_pos_state = index((origin.position + len) & PB_MASK);
+        let literal_pos_state = usize_from_u32((origin.position + len) & PB_MASK);
         let probs = self
             .model
-            .literal_coder(origin.position + len, data[at + index(len) - 1]);
-        let pos_state = index((origin.position + len + 1) & PB_MASK);
+            .literal_coder(origin.position + len, data[at + usize_from_u32(len) - 1]);
+        let pos_state = usize_from_u32((origin.position + len + 1) & PB_MASK);
         let price = first.price
             + price_0(self.model.is_match[first.state][literal_pos_state])
-            + matched_literal_price(probs, data[at + index(len)], data[back + index(len)])
+            + matched_literal_price(
+                probs,
+                data[at + usize_from_u32(len)],
+                data[back + usize_from_u32(len)],
+            )
             + rep0_price(&self.model, first.literal_state, pos_state)
             + self.rep_len_prices.price(pos_state, rep_len);
         let reach = origin.cur + len + 1 + rep_len;
         self.offer(
-            index(reach),
+            usize_from_u32(reach),
             Candidate {
                 price,
                 len: rep_len,

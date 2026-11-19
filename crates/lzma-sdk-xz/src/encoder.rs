@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use byte_io::to_len;
+use byte_io::{to_len, usize_from_u32};
 
 use crate::distance_prices::DistancePrices;
 use crate::length::{LengthPrices, MATCH_LEN_MAX, MATCH_LEN_MIN};
@@ -11,7 +11,7 @@ use crate::model::{
     POS_SLOT_BITS, REP_NEXT, SHORT_REP_NEXT, is_literal_state, len_to_pos_state, pos_slot,
 };
 use crate::price::INFINITY_PRICE;
-use crate::range_encoder::{RangeEncoder, index};
+use crate::range_encoder::RangeEncoder;
 
 pub(crate) const FAST_BYTES: u32 = 32;
 pub(crate) const NUM_OPTS: usize = 1 << 11;
@@ -29,7 +29,7 @@ pub(crate) struct Optimal {
     pub(crate) extra: u32,
     pub(crate) len: u32,
     pub(crate) dist: u32,
-    pub(crate) reps: [u32; NUM_REPS as usize],
+    pub(crate) reps: [u32; usize_from_u32(NUM_REPS)],
 }
 
 pub(crate) struct CodedChunk {
@@ -51,7 +51,7 @@ pub(crate) struct LzmaEncoder<'a> {
     pub(crate) num_avail: u32,
     pub(crate) additional_offset: u32,
     pub(crate) back_res: u32,
-    pub(crate) matches: [u32; MATCH_LEN_MAX as usize * 2 + 2],
+    pub(crate) matches: [u32; usize_from_u32(MATCH_LEN_MAX) * 2 + 2],
     pub(crate) distance_prices: DistancePrices,
     pub(crate) len_prices: LengthPrices,
     pub(crate) rep_len_prices: LengthPrices,
@@ -74,7 +74,7 @@ impl<'a> LzmaEncoder<'a> {
                     extra: 0,
                     len: 0,
                     dist: 0,
-                    reps: [0; NUM_REPS as usize],
+                    reps: [0; usize_from_u32(NUM_REPS)],
                 };
                 NUM_OPTS
             ],
@@ -85,7 +85,7 @@ impl<'a> LzmaEncoder<'a> {
             num_avail: 0,
             additional_offset: 0,
             back_res: 0,
-            matches: [0; MATCH_LEN_MAX as usize * 2 + 2],
+            matches: [0; usize_from_u32(MATCH_LEN_MAX) * 2 + 2],
             distance_prices: DistancePrices::new(dict_size),
             len_prices: LengthPrices::new(FAST_BYTES),
             rep_len_prices: LengthPrices::new(FAST_BYTES),
@@ -104,7 +104,7 @@ impl<'a> LzmaEncoder<'a> {
     }
 
     pub(crate) fn coded_end(&self) -> usize {
-        self.finder.position() - index(self.additional_offset)
+        self.finder.position() - usize_from_u32(self.additional_offset)
     }
 
     pub(crate) fn code_chunk(
@@ -210,7 +210,7 @@ impl<'a> LzmaEncoder<'a> {
 
     fn encode_step(&mut self, now_pos: u32, len: u32) {
         let data = self.finder.data();
-        let pos_state = index(now_pos & PB_MASK);
+        let pos_state = usize_from_u32(now_pos & PB_MASK);
         let state = self.model.state;
         let dist = self.back_res;
         let model = &mut self.model;
@@ -218,9 +218,9 @@ impl<'a> LzmaEncoder<'a> {
 
         if dist == MARK_LIT {
             rc.encode_bit(&mut model.is_match[state][pos_state], 0);
-            let at = self.finder.position() - index(self.additional_offset);
+            let at = self.finder.position() - usize_from_u32(self.additional_offset);
             let byte = data[at];
-            let match_byte = data[at - index(model.reps[0])];
+            let match_byte = data[at - usize_from_u32(model.reps[0])];
             model.state = LITERAL_NEXT[state];
             let probs = model.literal_coder_mut(now_pos, data[at - 1]);
             if is_literal_state(state) {
@@ -288,8 +288,8 @@ impl<'a> LzmaEncoder<'a> {
         );
         if distance >= START_POS_MODEL_INDEX {
             let footer_bits = (slot >> 1) - 1;
-            if index(distance) < FULL_DISTANCES {
-                let base = index((2 | (slot & 1)) << footer_bits);
+            if usize_from_u32(distance) < FULL_DISTANCES {
+                let base = usize_from_u32((2 | (slot & 1)) << footer_bits);
                 rc.encode_reverse_tree(&mut model.pos_encoders[base..], footer_bits, distance);
             } else {
                 rc.encode_direct_bits(distance >> ALIGN_BITS, footer_bits - ALIGN_BITS);
@@ -312,9 +312,9 @@ impl<'a> LzmaEncoder<'a> {
         let data = self.finder.data();
         let limit = self.num_avail.min(MATCH_LEN_MAX);
         let at = self.finder.position() - 1;
-        let back = at - index(self.matches[num_pairs - 1]) - 1;
+        let back = at - usize_from_u32(self.matches[num_pairs - 1]) - 1;
         let longest = (len..limit)
-            .find(|&extra| data[at + index(extra)] != data[back + index(extra)])
+            .find(|&extra| data[at + usize_from_u32(extra)] != data[back + usize_from_u32(extra)])
             .unwrap_or(limit);
         (longest, num_pairs)
     }

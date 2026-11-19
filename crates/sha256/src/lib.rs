@@ -30,6 +30,11 @@ impl Sha256Digest {
         Self(Sha256::digest(bytes).into())
     }
 
+    /// The SHA-256 of the bytes of `body`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `body` cannot be read or returns another number of bytes than its length.
     pub fn of_body(body: &dyn Body, scratch: &mut Scratch) -> Result<Self, SourceError> {
         let mut digest = RunningDigest::default();
         let _read: u64 = visit_pieces(body, scratch, |piece| {

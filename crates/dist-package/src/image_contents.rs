@@ -10,7 +10,7 @@ use std::{fmt, io};
 use apk_signature::split_signature;
 use app_import::signed_apk_entries;
 use byte_file::PathSource;
-use byte_io::{Body, ByteSource, Scratch, SourceBody, read_all, to_index, to_len};
+use byte_io::{Body, ByteSource, Scratch, SourceBody, read_all, to_len};
 use dex_import::installed_dex_import_jar;
 use fs_read::Entry;
 use release::{
@@ -414,14 +414,13 @@ impl ReadImageFile {
     }
 
     fn size(&self) -> u64 {
-        u64::try_from(self.bytes.len()).expect("a file read into memory has fewer than 2^64 bytes")
+        to_len(self.bytes.len())
     }
 }
 
 /// The bytes that the signer wrote into an APK whose bytes from `offset` to its end are `tail`.
 fn apk_signature(tail: &[u8], offset: u64) -> Result<ApkSignature, ChangeCause> {
     let directory = read_central_directory(tail, offset).map_err(ChangeCause::SignedDirectory)?;
-    let records_and_block = &tail[..to_index(u64::from(directory.start) - offset)];
     let signer_directory_entries = directory
         .entries
         .iter()
@@ -430,7 +429,7 @@ fn apk_signature(tail: &[u8], offset: u64) -> Result<ApkSignature, ChangeCause> 
         .copied()
         .collect();
     Ok(ApkSignature {
-        records_and_block: Signature::new(records_and_block.to_vec()).expect(
+        records_and_block: Signature::new(directory.bytes_before.to_vec()).expect(
             "a signature part starts at a record or at the signing block, never at the central \
              directory",
         ),

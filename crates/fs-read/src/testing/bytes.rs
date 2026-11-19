@@ -16,11 +16,21 @@ pub fn put_u64(bytes: &mut [u8], at: usize, value: u64) {
     put(bytes, at, &value.to_le_bytes());
 }
 
+/// `value` as a `u16`.
+///
+/// # Panics
+///
+/// Panics when `value` is more than `u16::MAX`.
 #[must_use]
 pub fn to_u16(value: usize) -> u16 {
     u16::try_from(value).expect("the value fits in 16 bits")
 }
 
+/// `value` as a `u32`.
+///
+/// # Panics
+///
+/// Panics when `value` is more than `u32::MAX`.
 #[must_use]
 pub fn to_u32(value: usize) -> u32 {
     u32::try_from(value).expect("the value fits in 32 bits")

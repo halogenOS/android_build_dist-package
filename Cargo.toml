@@ -52,8 +52,7 @@ zlib-deflate = { path = "crates/zlib-deflate" }
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
-missing_errors_doc = "allow"
-missing_panics_doc = "allow"
+as_conversions = "deny"
 undocumented_unsafe_blocks = "deny"
 let_underscore_must_use = "deny"
 allow_attributes = "deny"
