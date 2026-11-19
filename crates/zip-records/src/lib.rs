@@ -29,3 +29,12 @@ pub const ONLY_DISK_NUMBER: u16 = 0;
 pub const DISK_COUNT: u32 = 1;
 pub const EMPTY_COMMENT_LEN: u16 = 0;
 pub const NO_INTERNAL_ATTRIBUTES: u16 = 0;
+
+/// The fixed fields of an end of central directory record, before its comment.
+const END_RECORD_LEN: usize = 22;
+/// The longest comment of an end of central directory record, whose length is a 2-byte field.
+const MAX_COMMENT_LEN: usize = 0xffff;
+/// The longest end of central directory record: its fixed fields and the longest comment
+/// (sections 4.3.16 and 4.4.25 of the .ZIP File Format Specification 6.3.10,
+/// <https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT>, checked 2026-11-19).
+pub const LONGEST_END_RECORD_LEN: usize = END_RECORD_LEN + MAX_COMMENT_LEN;

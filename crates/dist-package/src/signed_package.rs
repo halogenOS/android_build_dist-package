@@ -28,11 +28,10 @@ use release::{
 use sha256::{RunningDigest, Sha256Digest};
 use zip::result::ZipError;
 use zip::{CompressionMethod, ZipArchive};
+use zip_records::LONGEST_END_RECORD_LEN;
 
 use crate::error::CommandError;
 use crate::files::open_file;
-
-const ZIP_END_WINDOW_LEN: usize = 22 + u16::MAX as usize;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PayloadPartition {
@@ -149,8 +148,10 @@ impl SignedPackage {
             &mut Scratch::new(READ_PIECE_LEN),
         )
         .map_err(SignedPackageError::Read)?;
-        let input =
-            BufReader::with_capacity(ZIP_END_WINDOW_LEN, SourceCursor::new(Rc::clone(package)));
+        let input = BufReader::with_capacity(
+            LONGEST_END_RECORD_LEN,
+            SourceCursor::new(Rc::clone(package)),
+        );
         let mut archive = ZipArchive::new(input).map_err(SignedPackageError::Zip)?;
         let whole_file_signature =
             comment_signature(archive.comment()).map_err(SignedPackageError::Signatures)?;

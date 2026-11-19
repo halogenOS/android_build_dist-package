@@ -6,11 +6,10 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::{
-    CENTRAL_HEADER, CENTRAL_HEADER_LEN, END_RECORD, LOCAL_HEADER, LOCAL_HEADER_LEN, ZIP64_MARK,
+    CENTRAL_HEADER, CENTRAL_HEADER_LEN, END_RECORD, END_RECORD_LEN, LOCAL_HEADER, LOCAL_HEADER_LEN,
+    LONGEST_END_RECORD_LEN, ZIP64_MARK,
 };
 
-const END_RECORD_LEN: usize = 22;
-const MAX_COMMENT_LEN: usize = 0xffff;
 const CENTRAL_LENGTHS_AT: usize = 28;
 const CENTRAL_LOCAL_OFFSET_AT: usize = 42;
 
@@ -134,7 +133,7 @@ fn read_directory_entry<'a>(fields: &mut Fields<'a>) -> Result<DirectoryEntry<'a
 }
 
 fn find_end_record(jar: &[u8]) -> Result<usize, ZipReadError> {
-    let earliest = jar.len().saturating_sub(END_RECORD_LEN + MAX_COMMENT_LEN);
+    let earliest = jar.len().saturating_sub(LONGEST_END_RECORD_LEN);
     let latest = jar
         .len()
         .checked_sub(END_RECORD_LEN)
