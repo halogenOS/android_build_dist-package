@@ -9,7 +9,7 @@ use std::rc::Rc;
 use byte_io::{ByteSource, READ_PIECE_LEN, Scratch};
 use fs_read::walk;
 use image_build::{FileToFill, ImageBuildError, build_image, mask_unfree_data};
-use ota_package::PayloadImage;
+use ota_package::{PayloadImage, PayloadImageSource};
 use release::{
     BuiltImage, FormatVersion, Image, PackageFacts, PartitionName, Release, ReleaseFile,
     ReleaseParts, SourceBlob, Step, WrittenImage,
@@ -63,10 +63,16 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
     let payload = images
         .iter()
         .filter(|(partition, _)| target.ab_partitions.contains(*partition))
-        .map(|(partition, released)| PayloadImage {
-            partition: partition.clone(),
-            source: Rc::clone(&released.bytes),
-            sha256: released.image.sha256(),
+        .map(|(partition, released)| {
+            let image = PayloadImage {
+                partition: partition.clone(),
+                size: released.bytes.len(),
+                sha256: released.image.sha256(),
+            };
+            PayloadImageSource {
+                image,
+                source: Rc::clone(&released.bytes),
+            }
         })
         .collect();
     let facts = PackageFacts {

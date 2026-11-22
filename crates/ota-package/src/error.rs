@@ -19,6 +19,11 @@ pub enum PackageError {
         partition: PartitionName,
         source: SourceError,
     },
+    SizeDiffers {
+        partition: PartitionName,
+        listed: u64,
+        found: u64,
+    },
     OperationCount {
         partition: PartitionName,
         listed: usize,
@@ -87,6 +92,15 @@ impl fmt::Display for PackageError {
             Self::Read { partition, source } => {
                 write!(f, "the image of {partition} cannot be read: {source}")
             }
+            Self::SizeDiffers {
+                partition,
+                listed,
+                found,
+            } => write!(
+                f,
+                "the bytes handed in for the image of {partition} are {found} long, and the payload \
+                 lists {listed}"
+            ),
             Self::OperationCount {
                 partition,
                 listed,
@@ -140,6 +154,7 @@ impl Error for PackageError {
             Self::ApexInfo(source) => Some(source),
             Self::Compress { source, .. } => Some(source),
             Self::NotWholeBlocks { .. }
+            | Self::SizeDiffers { .. }
             | Self::OperationCount { .. }
             | Self::OperationData(_)
             | Self::SignatureLenTooLarge { .. }

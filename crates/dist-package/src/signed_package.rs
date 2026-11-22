@@ -17,7 +17,7 @@ use byte_io::{
 use failure_text::REPORT_DEFECT;
 use ota_package::{
     APEX_INFO_ENTRY, AVB_PUBLIC_KEY_ENTRY, CARE_MAP_ENTRY, CERTIFICATE_ENTRY, METADATA_PROTO_ENTRY,
-    PAYLOAD_ENTRY, PartitionStateError, PayloadImage, PayloadOperations, SignedPayload,
+    PAYLOAD_ENTRY, PartitionStateError, PayloadImage, PayloadImageSource, SignedPayload,
     SignedReadError, chunk_operations, comment_signature, package_entries, read_partition_builds,
     write_on_threads,
 };
@@ -233,12 +233,12 @@ impl SignedPackage {
     pub(crate) fn package(
         self,
         facts: PackageFacts,
-        images: Vec<PayloadImage>,
+        images: Vec<PayloadImageSource>,
     ) -> Result<Package, SignedPackageError> {
-        self.check_layout(&facts, &images)?;
+        self.check_layout(&facts, images.iter().map(|listed| &listed.image))?;
         let partitions = images
             .iter()
-            .map(|image| image.partition.clone())
+            .map(|listed| listed.image.partition.clone())
             .zip(self.partitions.into_iter().map(|signed| signed.operations))
             .collect();
         let package = Package {
@@ -253,12 +253,10 @@ impl SignedPackage {
             sha256: self.sha256,
             size: self.size,
         };
-        let operations = PayloadOperations::new(images, &package.partitions)
-            .map_err(SignedPackageError::Write)?;
         let mut digest = RunningDigest::default();
         let mut written_size = 0;
         let mut shown_percent = None;
-        write_on_threads(&package, &operations, compression_workers(), |bytes| {
+        write_on_threads(&package, images, compression_workers(), |bytes| {
             digest.update(bytes);
             written_size += to_len(bytes.len());
             let percent = written_size * 100 / package.size.max(1);
@@ -313,10 +311,10 @@ fn copied_entry<R: Read + io::Seek>(
 }
 
 impl SignedPackage {
-    fn check_layout(
+    fn check_layout<'a>(
         &self,
         facts: &PackageFacts,
-        images: &[PayloadImage],
+        images: impl Iterator<Item = &'a PayloadImage>,
     ) -> Result<(), SignedPackageError> {
         let differs = |difference| Err(SignedPackageError::Differs(Box::new(difference)));
         let entries: Vec<String> = package_entries(facts)
@@ -330,10 +328,9 @@ impl SignedPackage {
             });
         }
         let partitions: Vec<PayloadPartition> = images
-            .iter()
             .map(|image| PayloadPartition {
                 name: image.partition.as_str().to_owned(),
-                size: Some(image.source.len()),
+                size: Some(image.size),
                 sha256: Some(image.sha256),
             })
             .collect();

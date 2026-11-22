@@ -27,15 +27,21 @@ const CHUNK_LEN: usize = 2 * 1024 * 1024;
 
 pub struct PayloadImage {
     pub partition: PartitionName,
-    pub source: Rc<dyn ByteSource>,
+    pub size: u64,
     pub sha256: Sha256Digest,
+}
+
+/// A payload image together with the source of its bytes.
+pub struct PayloadImageSource {
+    pub image: PayloadImage,
+    pub source: Rc<dyn ByteSource>,
 }
 
 pub struct PayloadOperations<'a> {
     partitions: Vec<PartitionOperations<'a>>,
 }
 
-struct PartitionOperations<'a> {
+pub struct PartitionOperations<'a> {
     image: PayloadImage,
     operations: &'a [ChunkOperation],
 }
@@ -54,7 +60,7 @@ impl<'a> PayloadOperations<'a> {
         let partitions = images
             .into_iter()
             .map(|image| {
-                let size = image.source.len();
+                let size = image.size;
                 if size % BLOCK_LEN != 0 {
                     return Err(PackageError::NotWholeBlocks {
                         partition: image.partition,
@@ -76,30 +82,8 @@ impl<'a> PayloadOperations<'a> {
         Ok(Self { partitions })
     }
 
-    pub fn chunks(&self) -> impl Iterator<Item = Result<PayloadChunk<'_>, PackageError>> {
-        self.partitions.iter().flat_map(|partition| {
-            let image = &partition.image;
-            chunks(image.source.len())
-                .zip(partition.operations)
-                .enumerate()
-                .map(move |(index, ((start, len), operation))| {
-                    let mut bytes = vec![0; len];
-                    image.source.read_at(start, &mut bytes).map_err(|source| {
-                        PackageError::Read {
-                            partition: image.partition.clone(),
-                            source,
-                        }
-                    })?;
-                    Ok(PayloadChunk {
-                        listed: ListedChunk {
-                            partition: &image.partition,
-                            index,
-                            operation,
-                        },
-                        bytes,
-                    })
-                })
-        })
+    pub fn partitions(&self) -> impl Iterator<Item = &PartitionOperations<'a>> {
+        self.partitions.iter()
     }
 
     fn data_len(&self) -> u64 {
@@ -108,6 +92,51 @@ impl<'a> PayloadOperations<'a> {
             .flat_map(|partition| partition.operations)
             .map(|operation| operation.size)
             .sum()
+    }
+}
+
+impl PartitionOperations<'_> {
+    #[must_use]
+    pub fn partition(&self) -> &PartitionName {
+        &self.image.partition
+    }
+
+    /// The chunks of the image, read from `source`, which contains the bytes of the image.
+    ///
+    /// # Errors
+    ///
+    /// Fails before any read when `source` has another length than the image.
+    pub fn chunks<'s>(
+        &'s self,
+        source: &'s dyn ByteSource,
+    ) -> Result<impl Iterator<Item = Result<PayloadChunk<'s>, PackageError>>, PackageError> {
+        let image = &self.image;
+        if source.len() != image.size {
+            return Err(PackageError::SizeDiffers {
+                partition: image.partition.clone(),
+                listed: image.size,
+                found: source.len(),
+            });
+        }
+        Ok(chunks(image.size).zip(self.operations).enumerate().map(
+            move |(index, ((start, len), operation))| {
+                let mut bytes = vec![0; len];
+                source
+                    .read_at(start, &mut bytes)
+                    .map_err(|source| PackageError::Read {
+                        partition: image.partition.clone(),
+                        source,
+                    })?;
+                Ok(PayloadChunk {
+                    listed: ListedChunk {
+                        partition: &image.partition,
+                        index,
+                        operation,
+                    },
+                    bytes,
+                })
+            },
+        ))
     }
 }
 
@@ -300,7 +329,7 @@ fn partition_update(
 ) -> PartitionUpdate {
     let image = &partition.image;
     let name = &image.partition;
-    let operations = chunks(image.source.len())
+    let operations = chunks(image.size)
         .zip(partition.operations)
         .scan(data_offset, |offset, ((start, len), operation)| {
             let len = to_len(len);
@@ -321,7 +350,7 @@ fn partition_update(
     PartitionUpdate {
         partition_name: name.as_str().to_owned(),
         new_partition_info: Some(PartitionInfo {
-            size: Some(image.source.len()),
+            size: Some(image.size),
             hash: Some(image.sha256.as_bytes().to_vec()),
         }),
         operations,

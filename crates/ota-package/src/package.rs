@@ -14,7 +14,7 @@ use crate::names::{
     APEX_INFO_ENTRY, AVB_PUBLIC_KEY_ENTRY, CARE_MAP_ENTRY, CERTIFICATE_ENTRY, METADATA_ENTRY,
     METADATA_PROTO_ENTRY, PAYLOAD_ENTRY, PROPERTIES_ENTRY,
 };
-use crate::payload::{ListedChunk, Payload, PayloadChunk, PayloadOperations};
+use crate::payload::{ListedChunk, Payload, PayloadChunk, PayloadImageSource, PayloadOperations};
 use crate::properties::PayloadProperties;
 use crate::worker_pool::map_in_order_on_workers;
 use crate::zip::{END_RECORD, Entry, Method, central_directory};
@@ -177,23 +177,36 @@ impl<'a> OtaPackage<'a> {
     }
 }
 
-/// Writes the OTA package to `out` in order, with the operation data that `workers` threads build.
+/// Writes the OTA package to `out` in order, with the operation data that `workers` threads build
+/// from `images`.
 ///
 /// # Errors
 ///
-/// Fails when the package cannot be laid out, as `OtaPackage::new` does, when a chunk cannot be
-/// read or compressed, or when the data of a chunk differs from the operation that lists it.
+/// Fails when the operations for `images` do not match the partitions of `package`, as
+/// `PayloadOperations::new` does, when the source of an image has another length than the image,
+/// when the package cannot be laid out, as `OtaPackage::new` does, when a chunk cannot be read or
+/// compressed, or when the data of a chunk differs from the operation that lists it.
 pub fn write_on_threads(
     package: &Package,
-    operations: &PayloadOperations<'_>,
+    images: Vec<PayloadImageSource>,
     workers: usize,
     mut out: impl FnMut(&[u8]),
 ) -> Result<(), PackageError> {
-    let mut ota_package = OtaPackage::new(package, operations)?;
+    let (images, sources): (Vec<_>, Vec<_>) = images
+        .into_iter()
+        .map(|PayloadImageSource { image, source }| (image, source))
+        .unzip();
+    let operations = PayloadOperations::new(images, &package.partitions)?;
+    let chunks = operations
+        .partitions()
+        .zip(&sources)
+        .map(|(partition, source)| partition.chunks(source.as_ref()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut ota_package = OtaPackage::new(package, &operations)?;
     out(ota_package.head());
     map_in_order_on_workers(
         workers,
-        operations.chunks(),
+        chunks.into_iter().flatten(),
         PayloadChunk::into_operation_data,
         |operation_data| {
             let (chunk, data) = operation_data?;

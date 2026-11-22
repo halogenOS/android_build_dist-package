@@ -23,5 +23,8 @@ pub use names::{
 };
 pub use operation::operation_data;
 pub use package::{OtaPackage, package_entries, write_on_threads};
-pub use payload::{ListedChunk, PayloadChunk, PayloadImage, PayloadOperations};
+pub use payload::{
+    ListedChunk, PartitionOperations, PayloadChunk, PayloadImage, PayloadImageSource,
+    PayloadOperations,
+};
 pub use signed::{SignedPayload, SignedReadError, chunk_operations, comment_signature};

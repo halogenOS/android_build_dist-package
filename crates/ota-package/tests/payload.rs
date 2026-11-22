@@ -6,9 +6,9 @@ use std::io::{Cursor, Read};
 use std::rc::Rc;
 use std::str::FromStr;
 
-use byte_io::MemorySource;
+use byte_io::{MemorySource, to_len};
 use ota_package::{
-    PAYLOAD_ENTRY, PackageError, PayloadImage, PayloadOperations, SignedPayload, chunk_operations,
+    PAYLOAD_ENTRY, PackageError, PayloadImage, PayloadImageSource, SignedPayload, chunk_operations,
     write_on_threads,
 };
 use release::{
@@ -84,14 +84,17 @@ fn package() -> Package {
 
 fn write(package: &Package) -> Result<Vec<u8>, PackageError> {
     let image = image();
-    let images = vec![PayloadImage {
+    let listed = PayloadImage {
         partition: PartitionName::from_str("system").unwrap(),
+        size: to_len(image.len()),
         sha256: Sha256Digest::of(&image),
+    };
+    let images = vec![PayloadImageSource {
+        image: listed,
         source: Rc::new(MemorySource::new(image)),
     }];
-    let operations = PayloadOperations::new(images, &package.partitions)?;
     let mut written = Vec::new();
-    write_on_threads(package, &operations, 2, |bytes| {
+    write_on_threads(package, images, 2, |bytes| {
         written.extend_from_slice(bytes);
     })?;
     Ok(written)
