@@ -16,7 +16,7 @@ pub mod testing;
 
 pub use erofs_compressed::PclusterAlgorithm;
 pub use error::{Corruption, FsReadError, UnknownMagic, UnsupportedLayout};
-pub use stored::{Lz4Padding, RunCoding, StoredFile, StoredRun};
+pub use stored::{DataStart, Lz4Padding, RunCoding, StoredFile, StoredRun};
 
 use std::fmt;
 use std::path::Path;
@@ -206,5 +206,20 @@ impl ImageFiles {
             Lookup::Erofs(files) => files.stored_file(path),
             Lookup::Ext4(files) => files.stored_file(path),
         }
+    }
+
+    /// Where the image stores the first bytes of the regular file at `path`, or `None` when `path`
+    /// is not a regular file or the file does not store bytes, as an empty file or a file of only
+    /// holes.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`stored_file`](Self::stored_file) does.
+    pub fn data_start(&self, path: &str) -> Result<Option<DataStart>, FsReadError> {
+        Ok(self.stored_file(path)?.and_then(|file| {
+            file.runs.first().map(|run| DataStart {
+                image_offset: run.image_offset,
+            })
+        }))
     }
 }
