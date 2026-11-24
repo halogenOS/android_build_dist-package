@@ -24,12 +24,14 @@ use crate::fastboot_info::InstallCommand;
 use crate::files::open_file;
 use crate::image_contents::{ImageContents, check_ours_free, describe_image};
 use crate::raw_image::RawImage;
+use crate::repository_sbom::repository_sbom_json;
 use crate::signed_package::SignedPackage;
 use crate::target_files::TargetFiles;
 use crate::unfree_files::{UnfreeFiles, UnfreeFilesError, UnfreeImage, UnfreeImageOrigin};
 
 pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandError> {
     let target = TargetFiles::read(&args.target_files)?;
+    let sbom = repository_sbom_json(&target)?;
     let signed_package = SignedPackage::read(&args.ota_package)?;
     let mut unfree = UnfreeFiles::read(&args.unfree_files)?;
     let flashed: Vec<&PartitionName> = target
@@ -110,6 +112,7 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
     check_super_groups(&target, &release)?;
     let manifest = release.to_json().map_err(CommandError::Json)?;
     folder.write(ReleaseFile::Manifest, manifest.as_bytes())?;
+    folder.write(ReleaseFile::Sbom, sbom.as_bytes())?;
     folder.publish()
 }
 

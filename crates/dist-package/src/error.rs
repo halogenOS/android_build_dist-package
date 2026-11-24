@@ -13,12 +13,14 @@ use dex_import::DexImportError;
 use failure_text::REPORT_DEFECT;
 use fs_read::FsReadError;
 use image_build::ImageBuildError;
-use release::{InvalidText, PartitionName, ReleaseError, SuperGroupName};
+use release::{InvalidText, PartitionName, ReleaseError, ReleaseFile, SuperGroupName};
+use sbom::{CreatedOutsideSpdxYears, SbomError};
 use sparse_image::{SparseImageError, SparseWriteError};
 use zip_records::ZipReadError;
 
 use crate::image_contents::UnfreeCopy;
 use crate::image_file_fault::ImageFileFault;
+use crate::repository_sbom::RepositoryListError;
 use crate::signed_package::SignedPackageError;
 use crate::unfree_files::UnfreeFilesError;
 
@@ -38,6 +40,10 @@ pub(crate) enum BuildFileFault {
     UpdateSuperWithoutSuper {
         settings: &'static str,
         key: &'static str,
+    },
+    OutsideSbomYears {
+        key: &'static str,
+        source: CreatedOutsideSpdxYears,
     },
 }
 
@@ -63,6 +69,7 @@ impl fmt::Display for BuildFileFault {
                 "the install runs update-super, but {settings} does not set {key}, so the build \
                  has no super partition"
             ),
+            Self::OutsideSbomYears { key, source } => write!(f, "{key}: {source}"),
         }
     }
 }
@@ -144,6 +151,8 @@ pub(crate) enum CommandError {
         path: PathBuf,
         source: SignedPackageError,
     },
+    Repositories(RepositoryListError),
+    Sbom(SbomError),
     SparseImage {
         path: PathBuf,
         source: SparseImageError,
@@ -212,6 +221,8 @@ impl CommandError {
                  the developers of dist-package."
             }
             Self::UnfreeFiles { source, .. } => source.next_step(),
+            Self::Repositories(source) => source.next_step(),
+            Self::Sbom(source) => source.next_step(),
             Self::SignedPackage { source, .. } => source.next_step(),
             Self::SparseImage { .. }
             | Self::ReadImage { .. }
@@ -246,6 +257,8 @@ impl fmt::Display for CommandError {
             Self::BuildFile { file, fault } => write!(f, "in {file} of the build, {fault}"),
             Self::UnfreeFiles { path, source } => write!(f, "{}: {source}", path.display()),
             Self::SignedPackage { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::Repositories(source) => source.fmt(f),
+            Self::Sbom(source) => write!(f, "{}: {source}", ReleaseFile::Sbom.name()),
             Self::SparseImage { path, source } => {
                 write!(f, "{} cannot be read: {source}", path.display())
             }
@@ -300,6 +313,8 @@ impl Error for CommandError {
             Self::Read { source, .. } | Self::Write { source, .. } => Some(source),
             Self::UnfreeFiles { source, .. } => Some(source),
             Self::SignedPackage { source, .. } => Some(source),
+            Self::Repositories(source) => Some(source),
+            Self::Sbom(source) => Some(source),
             Self::SparseImage { source, .. } => Some(source),
             Self::Walk { source, .. } => Some(source),
             Self::ImagePath { source, .. } => Some(source),

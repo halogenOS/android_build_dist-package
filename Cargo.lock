@@ -262,6 +262,7 @@ dependencies = [
  "image-build",
  "ota-package",
  "release",
+ "sbom",
  "serde",
  "serde_json",
  "sha256",

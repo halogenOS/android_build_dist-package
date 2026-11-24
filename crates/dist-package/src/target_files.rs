@@ -28,7 +28,8 @@ const SUPER_METADATA_DEVICE: &str = "super_metadata_device";
 const VIRTUAL_AB: &str = "virtual_ab";
 const FASTBOOT_INFO: &str = "META/fastboot-info.txt";
 const ANDROID_INFO: &str = "OTA/android-info.txt";
-const SYSTEM_BUILD_PROP: &str = "SYSTEM/build.prop";
+pub(crate) const SYSTEM_BUILD_PROP: &str = "SYSTEM/build.prop";
+pub(crate) const BUILD_DATE: &str = "ro.build.date.utc";
 const PRODUCT_BUILD_PROP: &str = "PRODUCT/etc/build.prop";
 const RELEASE_NAME: &str = "ro.custom.version";
 const PRODUCT_DEVICE: &str = "ro.product.device";
@@ -94,7 +95,7 @@ impl TargetFiles {
                 incremental: properties.property("ro.build.version.incremental")?,
                 sdk_level: properties.number("ro.build.version.sdk")?,
                 security_patch_level: properties.property("ro.build.version.security_patch")?,
-                timestamp: properties.number("ro.build.date.utc")?,
+                timestamp: properties.number(BUILD_DATE)?,
             },
             release_name: product_properties.release_name(RELEASE_NAME)?,
             install,

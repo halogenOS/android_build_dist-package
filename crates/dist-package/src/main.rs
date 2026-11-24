@@ -14,6 +14,7 @@ mod files;
 mod image_contents;
 mod image_file_fault;
 mod raw_image;
+mod repository_sbom;
 mod signed_package;
 mod target_files;
 mod unfree_files;

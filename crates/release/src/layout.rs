@@ -10,6 +10,7 @@ use crate::PartitionName;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReleaseFile<'a> {
     Manifest,
+    Sbom,
     FreeBytes(&'a PartitionName),
     Image(&'a PartitionName),
     SuperEmpty,
@@ -21,6 +22,7 @@ impl ReleaseFile<'_> {
     pub fn name(&self) -> String {
         match self {
             Self::Manifest => "manifest.json".to_owned(),
+            Self::Sbom => "sbom.json".to_owned(),
             Self::FreeBytes(partition) => format!("free-bytes-{partition}.img"),
             Self::Image(partition) => format!("{partition}.img"),
             Self::SuperEmpty => "super_empty.img".to_owned(),
