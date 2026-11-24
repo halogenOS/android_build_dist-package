@@ -38,6 +38,7 @@ dex-import = { path = "crates/dex-import" }
 failure-text = { path = "crates/failure-text" }
 file-meta = { path = "crates/file-meta" }
 fs-read = { path = "crates/fs-read" }
+git-commit = { path = "crates/git-commit" }
 image-build = { path = "crates/image-build" }
 lz4hc = { path = "crates/lz4hc" }
 lzma-sdk-xz = { path = "crates/lzma-sdk-xz" }

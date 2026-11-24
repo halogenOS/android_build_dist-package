@@ -345,6 +345,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "git-commit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -609,6 +616,7 @@ dependencies = [
  "byte-delta",
  "byte-io",
  "counted",
+ "git-commit",
  "pem-rfc7468",
  "percent-encoding",
  "serde",

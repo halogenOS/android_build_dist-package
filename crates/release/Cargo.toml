@@ -11,6 +11,7 @@ blob-fixups.workspace = true
 byte-delta.workspace = true
 byte-io.workspace = true
 counted.workspace = true
+git-commit.workspace = true
 pem-rfc7468.workspace = true
 percent-encoding.workspace = true
 serde.workspace = true

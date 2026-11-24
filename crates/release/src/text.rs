@@ -11,8 +11,6 @@ const MAX_NAME_LEN: usize = 255;
 
 const HTTPS_SCHEME: &str = "https://";
 
-const COMMIT_DIGITS: usize = 40;
-
 const CERTIFICATE_LABEL: &str = "CERTIFICATE";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,7 +20,6 @@ pub enum TextKind {
     RepositoryPath,
     ReleaseName,
     RepositoryName,
-    GitCommit,
     StockPackageName,
     StockPackageAddress,
     PropertyValue,
@@ -45,7 +42,6 @@ impl TextKind {
                 "be ORGANIZATION/NAME, each of letters, digits and the characters . _ -, \
                  and not . or .."
             }
-            Self::GitCommit => "be 40 lowercase hexadecimal digits",
             Self::StockPackageAddress => {
                 "start with https:// and a host of labels of letters, digits and - joined by \
                  dots, none starting with xn-- and the last starting with a letter, contain no \
@@ -66,7 +62,6 @@ impl fmt::Display for TextKind {
             Self::RepositoryPath => "path in a repository",
             Self::ReleaseName => "device or build name",
             Self::RepositoryName => "repository name",
-            Self::GitCommit => "commit",
             Self::StockPackageName => "file name of a stock package",
             Self::StockPackageAddress => "address of a stock package",
             Self::PropertyValue => "build property value",
@@ -165,13 +160,6 @@ name_type!(RepositoryName, |text| {
     text.split_once('/').is_some_and(|(organization, name)| {
         is_plain_name(organization, b"._-") && is_plain_name(name, b"._-")
     })
-});
-
-name_type!(GitCommit, |text| {
-    text.len() == COMMIT_DIGITS
-        && text
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 });
 
 name_type!(StockPackageName, is_file_name);

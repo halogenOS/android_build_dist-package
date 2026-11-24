@@ -25,6 +25,7 @@ pub use content::{
 pub use delta::{Delta, Edit};
 pub use error::ReleaseError;
 pub use format_version::FormatVersion;
+pub use git_commit::GitCommit;
 pub use layout::ReleaseFile;
 pub use lfs::{LFS_POINTER_START, lfs_pointer};
 pub use package::{
@@ -39,7 +40,7 @@ pub use source::{GitRepository, Source, SourceUse};
 pub use stock::StockPackage;
 pub use store::{BuiltImageFiles, BuiltImageStores, FileStore, StoredFile};
 pub use text::{
-    GitCommit, ImagePath, InvalidText, OtaCertificate, PartitionName, PropertyValue, ReleaseName,
+    ImagePath, InvalidText, OtaCertificate, PartitionName, PropertyValue, ReleaseName,
     RepositoryName, RepositoryPath, StockPackageAddress, StockPackageName, SuperGroupName,
     TextKind,
 };
