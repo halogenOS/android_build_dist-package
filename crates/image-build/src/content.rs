@@ -26,11 +26,16 @@ pub(crate) fn unfree_content(file: &FileToFill<'_>) -> Result<Rc<dyn Body>, Imag
     match file.content {
         Content::Fetched { .. } => Ok(ours),
         Content::Changed { change, .. } => changed_file(ours, change, file.path),
-        Content::Stock { fixups, .. } => {
-            fixed_stock_file(ours, fixups).map_err(|source| ImageBuildError::StockFixup {
-                path: file.path.clone(),
-                source,
-            })
+        Content::Stock { fixups, change, .. } => {
+            let fixed =
+                fixed_stock_file(ours, fixups).map_err(|source| ImageBuildError::StockFixup {
+                    path: file.path.clone(),
+                    source,
+                })?;
+            match change {
+                None => Ok(fixed),
+                Some(change) => changed_file(fixed, change, file.path),
+            }
         }
     }
 }

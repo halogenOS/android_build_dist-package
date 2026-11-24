@@ -60,6 +60,8 @@ pub enum Content {
         edit: Option<Edit>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fixups: Vec<Fixup>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<SourceChange>,
         sha256: Sha256Digest,
         size: u64,
     },

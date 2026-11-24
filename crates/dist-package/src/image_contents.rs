@@ -15,7 +15,7 @@ use dex_import::installed_dex_import_jar;
 use fs_read::Entry;
 use release::{
     ApkSignature, Base64Bytes, Content, Delta, DeltaPieces, Edit, ImagePath, LFS_POINTER_START,
-    PartitionName, ReleaseFile, RepositoryPath, Signature, SourceBlob, SourceChange,
+    PartitionName, ReleaseFile, Signature, SourceBlob, SourceChange,
 };
 use sha256::Sha256Digest;
 use zip_records::read_central_directory;
@@ -228,7 +228,7 @@ impl ImageFile<'_> {
                 if built {
                     let change = self
                         .read()?
-                        .source_change(&blob.path, &ours.read()?)
+                        .source_change(blob.path.as_str(), &ours.read()?)
                         .map_err(|cause| {
                             self.fault(ImageFileFault::Changed {
                                 source_path: blob.path.clone(),
@@ -245,27 +245,41 @@ impl ImageFile<'_> {
                     Content::Fetched { blob, edit }
                 }
             }
-            UnfreeOrigin::Stock { .. } if built => {
-                return Err(self.fault(ImageFileFault::StockChanged { tree: listed.tree }));
-            }
             UnfreeOrigin::Stock {
                 source,
                 partition,
                 path,
-            } => Content::Stock {
-                source,
-                partition,
-                path,
-                stock_sha256: listed.source_sha256,
-                stock_size: source_size,
-                edit,
-                fixups: match listed.edit {
-                    Some(TreeEdit::Fixups { fixups, .. }) => fixups,
-                    Some(TreeEdit::Delta(_)) | None => Vec::new(),
-                },
-                sha256,
-                size: self.body.len(),
-            },
+            } => {
+                let change = if built {
+                    Some(
+                        self.read()?
+                            .source_change(path.as_str(), &ours.read()?)
+                            .map_err(|cause| {
+                                self.fault(ImageFileFault::StockChanged {
+                                    tree: listed.tree.clone(),
+                                    cause,
+                                })
+                            })?,
+                    )
+                } else {
+                    None
+                };
+                Content::Stock {
+                    source,
+                    partition,
+                    path,
+                    stock_sha256: listed.source_sha256,
+                    stock_size: source_size,
+                    edit,
+                    fixups: match listed.edit {
+                        Some(TreeEdit::Fixups { fixups, .. }) => fixups,
+                        Some(TreeEdit::Delta(_)) | None => Vec::new(),
+                    },
+                    change,
+                    sha256,
+                    size: self.body.len(),
+                }
+            }
         };
         Ok(DescribedUnfreeFile {
             content,
@@ -369,13 +383,13 @@ struct ReadImageFile {
 impl ReadImageFile {
     fn source_change(
         &self,
-        source_path: &RepositoryPath,
+        source_path: &str,
         source_bytes: &[u8],
     ) -> Result<SourceChange, ChangeCause> {
         if source_bytes.starts_with(LFS_POINTER_START.as_bytes()) {
             return Err(ChangeCause::LfsPointer);
         }
-        if source_path.as_str().ends_with(DEX_IMPORT_SUFFIX) {
+        if source_path.ends_with(DEX_IMPORT_SUFFIX) {
             self.dex_import(source_bytes)
         } else {
             self.signed_change(source_bytes)

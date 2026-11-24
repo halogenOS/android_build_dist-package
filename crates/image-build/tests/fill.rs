@@ -188,6 +188,7 @@ fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
             size: content.size(),
         }),
         fixups: Vec::new(),
+        change: None,
         sha256: content.sha256(),
         size: content.size(),
     };

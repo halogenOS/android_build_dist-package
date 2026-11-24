@@ -40,6 +40,7 @@ pub(crate) enum ImageFileFault {
     },
     StockChanged {
         tree: PathBuf,
+        cause: ChangeCause,
     },
 }
 
@@ -65,7 +66,8 @@ impl ImageFileFault {
                  android_app_import APK or a dex_import jar, then build again."
             }
             Self::StockChanged { .. } => {
-                "Install our copy of the stock file as it is in the tree, then build again."
+                "Install our copy of the stock file unchanged, or as an APK signed again, an \
+                 android_app_import APK or a dex_import jar, then build again."
             }
         }
     }
@@ -103,9 +105,9 @@ impl fmt::Display for ImageFileFault {
                 f,
                 "cannot be rebuilt from the file {source_path} of its source: {cause}"
             ),
-            Self::StockChanged { tree } => write!(
+            Self::StockChanged { tree, cause } => write!(
                 f,
-                "differs from {}, our copy of the stock file that the page makes",
+                "cannot be rebuilt from {}, our copy of the stock file that the page makes: {cause}",
                 tree.display()
             ),
         }

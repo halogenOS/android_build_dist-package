@@ -490,6 +490,7 @@ fn check_built_image(
 pub enum ContentFault {
     Source(SourceFault),
     SignatureOutsideBlob { offset: u64, blob_size: u64 },
+    ChangedSizeDiffers { listed: u64, changed: u64 },
     Delta(DeltaFault),
 }
 
@@ -516,6 +517,14 @@ fn check_content(parts: &ReleaseParts, content: &Content) -> Result<(), ContentF
         } if *offset == 0 || *offset > blob.size => Err(ContentFault::SignatureOutsideBlob {
             offset: *offset,
             blob_size: blob.size,
+        }),
+        Content::Stock {
+            change: Some(change),
+            size,
+            ..
+        } if change.size() != *size => Err(ContentFault::ChangedSizeDiffers {
+            listed: *size,
+            changed: change.size(),
         }),
         Content::Fetched { .. } | Content::Changed { .. } | Content::Stock { .. } => Ok(()),
     }

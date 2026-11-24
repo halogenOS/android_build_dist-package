@@ -165,6 +165,7 @@ impl ContentV1 {
                 stock_size,
                 edit,
                 fixups,
+                change: None,
                 sha256,
                 size,
             },
