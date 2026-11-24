@@ -5,13 +5,13 @@ use std::error::Error;
 use std::fmt;
 use std::rc::Rc;
 
-use blob_fixups::{ElfError, Fixup, make_fixups};
+use blob_fixups::{Fixup, FixupError, make_fixups};
 use byte_io::{Body, SourceError, VecBody, read_all};
 
 #[derive(Debug)]
 pub enum StockFixupError {
     Read(SourceError),
-    Fixup(ElfError),
+    Fixup(FixupError),
 }
 
 impl fmt::Display for StockFixupError {
