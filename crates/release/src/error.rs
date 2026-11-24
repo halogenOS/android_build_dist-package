@@ -72,30 +72,7 @@ impl fmt::Display for ReleaseError {
                 partition,
                 path,
                 fault,
-            } => match fault {
-                ContentFault::Source(SourceFault::Missing { index, sources }) => write!(
-                    f,
-                    "{path} of the image of {partition} is fetched from source {}, but the release \
-                     lists {}",
-                    index.0,
-                    counted(*sources, "source", "sources")
-                ),
-                ContentFault::SignatureOutsideBlob { offset, blob_size } => write!(
-                    f,
-                    "{path} of the image of {partition} puts its signature at byte {offset} of a \
-                     blob of {}",
-                    counted(*blob_size, "byte", "bytes")
-                ),
-                ContentFault::Source(SourceFault::WrongKind { index, needed }) => write!(
-                    f,
-                    "{path} of the image of {partition} is fetched from source {}, which is not \
-                     {needed}",
-                    index.0
-                ),
-                ContentFault::Delta(fault) => {
-                    write!(f, "{path} of the image of {partition}: {fault}")
-                }
-            },
+            } => write_content_fault(f, partition, path, fault),
             Self::FlashedImageMissing { partition } => write!(
                 f,
                 "the install flashes {partition}, but the release has no image of it"
@@ -137,6 +114,62 @@ impl fmt::Display for ReleaseError {
             Self::TooLarge => {
                 f.write_str("the lengths of the release add up to 2^64 bytes or more")
             }
+        }
+    }
+}
+
+fn write_content_fault(
+    f: &mut fmt::Formatter<'_>,
+    partition: &PartitionName,
+    path: &ImagePath,
+    fault: &ContentFault,
+) -> fmt::Result {
+    match fault {
+        ContentFault::Source(SourceFault::Missing { index, sources }) => write!(
+            f,
+            "{path} of the image of {partition} is fetched from source {}, but the release \
+             lists {}",
+            index.0,
+            counted(*sources, "source", "sources")
+        ),
+        ContentFault::SignatureOutsideBlob { offset, file_size } => write!(
+            f,
+            "{path} of the image of {partition} puts its signature at byte {offset} of a \
+             blob of {}",
+            counted(*file_size, "byte", "bytes")
+        ),
+        ContentFault::SignatureOutsideStockFile { offset, file_size } => write!(
+            f,
+            "{path} of the image of {partition} puts its signature at byte {offset} of a \
+             stock file of {}",
+            counted(*file_size, "byte", "bytes")
+        ),
+        ContentFault::AppImportOutsideInstalledFile { offset, file_size } => write!(
+            f,
+            "{path} of the image of {partition} puts the signature of its app import at \
+             byte {offset} of an installed file of {}",
+            counted(*file_size, "byte", "bytes")
+        ),
+        ContentFault::FixedSizeMissing { fixups } => write!(
+            f,
+            "{path} of the image of {partition} is changed after {}, but its change does \
+             not list the size of the file that they make",
+            counted(*fixups, "fixup", "fixups")
+        ),
+        ContentFault::FixedSizeWithoutFixups { fixed_size } => write!(
+            f,
+            "{path} of the image of {partition} lists {} as the size of its stock file \
+             after fixups, but it has no fixups",
+            counted(*fixed_size, "byte", "bytes")
+        ),
+        ContentFault::Source(SourceFault::WrongKind { index, needed }) => write!(
+            f,
+            "{path} of the image of {partition} is fetched from source {}, which is not \
+             {needed}",
+            index.0
+        ),
+        ContentFault::Delta(fault) => {
+            write!(f, "{path} of the image of {partition}: {fault}")
         }
     }
 }

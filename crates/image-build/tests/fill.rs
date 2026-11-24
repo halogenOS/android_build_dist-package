@@ -306,7 +306,10 @@ fn assert_stock_change_builds_installed_file(case: StockChange) {
         stock_size: to_len(case.stock.len()),
         edit: None,
         fixups: Vec::new(),
-        change: Some(case.change),
+        change: Some(release::StockChange {
+            kind: case.change,
+            fixed_size: None,
+        }),
         sha256: Sha256Digest::of(&case.installed),
         size: to_len(case.installed.len()),
     };

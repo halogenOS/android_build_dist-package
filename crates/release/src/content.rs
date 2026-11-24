@@ -61,10 +61,21 @@ pub enum Content {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fixups: Vec<Fixup>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        change: Option<ChangeKind>,
+        change: Option<StockChange>,
         sha256: Sha256Digest,
         size: u64,
     },
+}
+
+/// How the build changed a stock file, with the size of the file that its fixups made, which the
+/// change applies to. A stock file without fixups does not list that size: the change applies to
+/// the stock file after its edit.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct StockChange {
+    #[serde(flatten)]
+    pub kind: ChangeKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_size: Option<u64>,
 }
 
 /// How the build changed a blob of a git repository, with the size of the file that it made.
@@ -199,6 +210,14 @@ impl Content {
         }
     }
 
+    pub(crate) fn change_kind(&self) -> Option<&ChangeKind> {
+        match self {
+            Self::Fetched { .. } => None,
+            Self::Changed { change, .. } => Some(&change.kind),
+            Self::Stock { change, .. } => change.as_ref().map(|change| &change.kind),
+        }
+    }
+
     #[must_use]
     pub fn delta_file(&self) -> Option<FetchedFile<'_>> {
         match &self.edit()?.delta {
@@ -312,9 +331,27 @@ mod tests {
     }
 
     #[test]
+    fn the_change_of_a_stock_file_carries_the_size_after_fixups_beside_its_kind() {
+        let change: StockChange =
+            serde_json::from_str(r#"{"kind": "dex_import", "fixed_size": 7}"#).unwrap();
+        assert_eq!(
+            change,
+            StockChange {
+                kind: ChangeKind::DexImport {},
+                fixed_size: Some(7),
+            }
+        );
+        let written = serde_json::to_string(&change).unwrap();
+        assert_eq!(
+            serde_json::from_str::<StockChange>(&written).unwrap(),
+            change
+        );
+    }
+
+    #[test]
     fn the_change_of_a_stock_file_with_a_size_of_its_own_is_refused() {
-        let error =
-            serde_json::from_str::<ChangeKind>(r#"{"kind": "dex_import", "size": 7}"#).unwrap_err();
+        let error = serde_json::from_str::<StockChange>(r#"{"kind": "dex_import", "size": 7}"#)
+            .unwrap_err();
         assert!(
             error.to_string().contains("unknown field `size`"),
             "{error}"

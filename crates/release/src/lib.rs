@@ -20,7 +20,7 @@ mod v1;
 pub use byte_delta::{Base64Bytes, Base64BytesError, DeltaFault, DeltaPiece, DeltaPieces};
 pub use content::{
     ApkSignature, ChangeKind, Content, EmptySignature, FetchedFile, Origin, Signature, SourceBlob,
-    SourceChange, SourceIndex,
+    SourceChange, SourceIndex, StockChange,
 };
 pub use delta::{Delta, Edit};
 pub use error::ReleaseError;

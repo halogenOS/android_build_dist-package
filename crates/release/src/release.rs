@@ -6,6 +6,7 @@ use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
+use blob_fixups::Fixup;
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
@@ -13,7 +14,7 @@ use crate::format_version::read_release_parts;
 use crate::{
     ChangeKind, ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion,
     GitRepository, ImagePath, Origin, Package, PartitionName, ReleaseError, ReleaseName, Source,
-    SourceBlob, SourceChange, SourceIndex, SourceUse,
+    SourceBlob, SourceChange, SourceIndex, SourceUse, StockChange,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -244,7 +245,10 @@ impl Release {
     /// * an image, or a file of a built image, refers to a source that the release does not list,
     ///   or to a source of another kind than the one it needs;
     /// * the delta of a file of a built image does not fit the file it changes, or the signature
-    ///   cut of an APK starts outside its blob;
+    ///   cut of an APK starts outside its edited blob or outside its stock file after the edit and
+    ///   fixups of that file, or the signature of an app import starts outside the installed file;
+    /// * the change of a stock file with fixups does not list the size of the file that they make,
+    ///   or the change of a stock file without fixups lists one;
     /// * an install step flashes a partition that does not have an image, flashes a partition as
     ///   logical when it is not in the super partition or the other way round, or updates the
     ///   super partition of a package that does not have one;
@@ -489,7 +493,11 @@ fn check_built_image(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ContentFault {
     Source(SourceFault),
-    SignatureOutsideBlob { offset: u64, blob_size: u64 },
+    SignatureOutsideBlob { offset: u64, file_size: u64 },
+    SignatureOutsideStockFile { offset: u64, file_size: u64 },
+    AppImportOutsideInstalledFile { offset: u64, file_size: u64 },
+    FixedSizeMissing { fixups: usize },
+    FixedSizeWithoutFixups { fixed_size: u64 },
     Delta(DeltaFault),
 }
 
@@ -508,19 +516,76 @@ fn check_content(parts: &ReleaseParts, content: &Content) -> Result<(), ContentF
     parts
         .check_source(source, used)
         .map_err(ContentFault::Source)?;
+    check_app_import(content)?;
+    let edited_size = content
+        .edit()
+        .map_or(content.fetched_file().size, |edit| edit.size);
     match content {
         Content::Changed {
-            blob,
             change:
                 SourceChange {
                     kind: ChangeKind::SignatureCut { offset, .. },
                     ..
                 },
             ..
-        } if *offset == 0 || *offset > blob.size => Err(ContentFault::SignatureOutsideBlob {
+        } if lies_outside_file(*offset, edited_size) => Err(ContentFault::SignatureOutsideBlob {
             offset: *offset,
-            blob_size: blob.size,
+            file_size: edited_size,
         }),
+        Content::Stock {
+            fixups,
+            change: Some(change),
+            ..
+        } => {
+            let file_size = changed_stock_file_size(fixups, change, edited_size)?;
+            match change.kind {
+                ChangeKind::SignatureCut { offset, .. } if lies_outside_file(offset, file_size) => {
+                    Err(ContentFault::SignatureOutsideStockFile { offset, file_size })
+                }
+                ChangeKind::SignatureCut { .. }
+                | ChangeKind::DexImport {}
+                | ChangeKind::AppImport { .. } => Ok(()),
+            }
+        }
         Content::Fetched { .. } | Content::Changed { .. } | Content::Stock { .. } => Ok(()),
     }
 }
+
+fn changed_stock_file_size(
+    fixups: &[Fixup],
+    change: &StockChange,
+    edited_size: u64,
+) -> Result<u64, ContentFault> {
+    match (fixups.len(), change.fixed_size) {
+        (0, None) => Ok(edited_size),
+        (0, Some(fixed_size)) => Err(ContentFault::FixedSizeWithoutFixups { fixed_size }),
+        (fixups, None) => Err(ContentFault::FixedSizeMissing { fixups }),
+        (_, Some(fixed_size)) => Ok(fixed_size),
+    }
+}
+
+fn check_app_import(content: &Content) -> Result<(), ContentFault> {
+    match content.change_kind() {
+        Some(ChangeKind::AppImport { offset, .. })
+            if lies_outside_file(*offset, content.size()) =>
+        {
+            Err(ContentFault::AppImportOutsideInstalledFile {
+                offset: *offset,
+                file_size: content.size(),
+            })
+        }
+        Some(
+            ChangeKind::SignatureCut { .. }
+            | ChangeKind::DexImport {}
+            | ChangeKind::AppImport { .. },
+        )
+        | None => Ok(()),
+    }
+}
+
+fn lies_outside_file(offset: u64, file_size: u64) -> bool {
+    offset == 0 || offset > file_size
+}
+
+#[cfg(test)]
+mod tests;

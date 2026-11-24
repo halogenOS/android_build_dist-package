@@ -34,7 +34,7 @@ pub(crate) fn unfree_content(file: &FileToFill<'_>) -> Result<Rc<dyn Body>, Imag
                 })?;
             match change {
                 None => Ok(fixed),
-                Some(change) => changed_file(fixed, change, file.path),
+                Some(change) => changed_file(fixed, &change.kind, file.path),
             }
         }
     }

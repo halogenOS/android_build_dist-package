@@ -16,6 +16,7 @@ use fs_read::Entry;
 use release::{
     ApkSignature, Base64Bytes, ChangeKind, Content, Delta, DeltaPieces, Edit, ImagePath,
     LFS_POINTER_START, PartitionName, ReleaseFile, Signature, SourceBlob, SourceChange,
+    StockChange,
 };
 use sha256::Sha256Digest;
 use zip_records::read_central_directory;
@@ -253,17 +254,24 @@ impl ImageFile<'_> {
                 partition,
                 path,
             } => {
+                let fixups = match listed.edit {
+                    Some(TreeEdit::Fixups { fixups, .. }) => fixups,
+                    Some(TreeEdit::Delta(_)) | None => Vec::new(),
+                };
                 let change = if built {
-                    Some(
-                        self.read()?
-                            .source_change(path.as_str(), &ours.read()?)
-                            .map_err(|cause| {
-                                self.fault(ImageFileFault::StockChanged {
-                                    tree: listed.tree.clone(),
-                                    cause,
-                                })
-                            })?,
-                    )
+                    let kind = self
+                        .read()?
+                        .source_change(path.as_str(), &ours.read()?)
+                        .map_err(|cause| {
+                            self.fault(ImageFileFault::StockChanged {
+                                tree: listed.tree.clone(),
+                                cause,
+                            })
+                        })?;
+                    Some(StockChange {
+                        kind,
+                        fixed_size: (!fixups.is_empty()).then(|| ours.source.len()),
+                    })
                 } else {
                     None
                 };
@@ -274,10 +282,7 @@ impl ImageFile<'_> {
                     stock_sha256: listed.source_sha256,
                     stock_size: source_size,
                     edit,
-                    fixups: match listed.edit {
-                        Some(TreeEdit::Fixups { fixups, .. }) => fixups,
-                        Some(TreeEdit::Delta(_)) | None => Vec::new(),
-                    },
+                    fixups,
                     change,
                     sha256,
                     size: self.body.len(),
