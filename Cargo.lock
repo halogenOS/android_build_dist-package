@@ -377,6 +377,7 @@ dependencies = [
 name = "image-build"
 version = "0.1.0"
 dependencies = [
+ "apk-signature",
  "app-import",
  "blob-fixups",
  "byte-io",

@@ -4,18 +4,25 @@
 use std::rc::Rc;
 use std::str::FromStr;
 
+use apk_signature::split_signature;
+use apk_signature::testing::{Payload, Signing, find_bytes, noise, signed_apk};
+use app_import::signed_apk_entries;
 use byte_io::{Body, MemorySource, VecBody, to_len};
+use dex_import::installed_dex_import_jar;
 use fs_read::testing::bytes::incompressible;
 use image_build::{FileToFill, ImageBuildError, build_image, mask_unfree_data};
 use release::{
-    Base64Bytes, Content, Delta, DeltaPiece, DeltaPieces, Edit, ImagePath, PartitionName,
-    RepositoryPath, SourceBlob, SourceIndex,
+    ApkSignature, Base64Bytes, ChangeKind, Content, Delta, DeltaPiece, DeltaPieces, Edit,
+    ImagePath, PartitionName, RepositoryPath, Signature, SourceBlob, SourceIndex,
 };
 use sha256::Sha256Digest;
 use sparse_image::{raw_image, write_sparse_image};
+use zip_records::{end_record, read_central_directory, read_directory_entries};
 
 const EROFS_IMAGE: &[u8] = include_bytes!("fixtures/erofs.simg");
 const EXT4_IMAGE: &[u8] = include_bytes!("fixtures/ext4.simg");
+const RANDOM_BIN_LEN: usize = 6000;
+const BUILD_KEY: &[u8] = b"the key that the build signs with";
 
 fn files() -> Vec<(&'static str, Vec<u8>)> {
     let phrase = b"the free bytes and the unfree files\n";
@@ -33,7 +40,7 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
         ("big.txt", big),
         ("lines.txt", lines.clone()),
         ("lines-link.txt", lines),
-        ("random.bin", incompressible(6000, 7)),
+        ("random.bin", incompressible(RANDOM_BIN_LEN, 7)),
         ("short.txt", b"a short file of the image\n".to_vec()),
     ]
 }
@@ -229,4 +236,142 @@ fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
     let image = raw(EXT4_IMAGE);
     let (_, built) = masked_and_filled(&image, &to_fill(&contents, &[delta_file]));
     assert!(built == image, "the built image has the bytes of the image");
+}
+
+struct StockChange {
+    stock: Vec<u8>,
+    change: ChangeKind,
+    installed: Vec<u8>,
+}
+
+/// The stock change that `make` makes from payload data of the length that gives its installed
+/// file the length of random.bin. Each byte of the data adds one byte to the installed file.
+fn fitted_to_random_bin(make: impl Fn(&[u8]) -> StockChange) -> StockChange {
+    let without_data = make(&[]).installed.len();
+    let fitted = make(&noise(1, RANDOM_BIN_LEN - without_data));
+    assert_eq!(fitted.installed.len(), RANDOM_BIN_LEN);
+    fitted
+}
+
+fn unsigned_apk(data: &[u8]) -> Vec<u8> {
+    let unsigned = Signing {
+        key: BUILD_KEY,
+        signers: None,
+        block: None,
+    };
+    signed_apk(&[Payload::stored("classes.dex", data)], &unsigned, &[])
+}
+
+fn build_signed_apk(data: &[u8]) -> Vec<u8> {
+    let signing = Signing {
+        key: BUILD_KEY,
+        signers: Some(&["CERT"]),
+        block: None,
+    };
+    signed_apk(&[Payload::stored("classes.dex", data)], &signing, &[])
+}
+
+fn written_signature(apk: &[u8], offset: u64) -> ApkSignature {
+    let tail = &apk[usize::try_from(offset).unwrap()..];
+    let directory = read_central_directory(tail, offset).unwrap();
+    ApkSignature {
+        records_and_block: Signature::new(directory.bytes_before.to_vec()).unwrap(),
+        signer_directory_entries: Base64Bytes::new(
+            directory
+                .entries
+                .iter()
+                .filter(|entry| u64::from(entry.local_offset) >= offset)
+                .flat_map(|entry| entry.bytes)
+                .copied()
+                .collect(),
+        ),
+    }
+}
+
+fn ext4_image_with_random_bin(installed: &[u8]) -> Vec<u8> {
+    let random = incompressible(RANDOM_BIN_LEN, 7);
+    let mut image = raw(EXT4_IMAGE);
+    let at = find_bytes(&image, &random).expect("the image stores random.bin in one piece");
+    image[at..at + RANDOM_BIN_LEN].copy_from_slice(installed);
+    image
+}
+
+fn assert_stock_change_builds_installed_file(case: StockChange) {
+    let image = ext4_image_with_random_bin(&case.installed);
+    let content = Content::Stock {
+        source: SourceIndex(0),
+        partition: PartitionName::from_str("vendor").unwrap(),
+        path: ImagePath::from_str("app/Stock.apk").unwrap(),
+        stock_sha256: Sha256Digest::of(&case.stock),
+        stock_size: to_len(case.stock.len()),
+        edit: None,
+        fixups: Vec::new(),
+        change: Some(case.change),
+        sha256: Sha256Digest::of(&case.installed),
+        size: to_len(case.installed.len()),
+    };
+    let contents = [(
+        ImagePath::from_str("random.bin").unwrap(),
+        content,
+        case.stock,
+    )];
+    let (_, built) = masked_and_filled(&image, &to_fill(&contents, &[]));
+    assert!(built == image, "the built image has the installed file");
+}
+
+#[test]
+fn a_stock_apk_with_a_signature_cut_is_built_as_the_signed_apk() {
+    assert_stock_change_builds_installed_file(fitted_to_random_bin(|data| {
+        let installed = build_signed_apk(data);
+        let offset = split_signature(&installed).unwrap().offset;
+        StockChange {
+            stock: unsigned_apk(data),
+            change: ChangeKind::SignatureCut {
+                offset,
+                signature: written_signature(&installed, offset),
+            },
+            installed,
+        }
+    }));
+}
+
+#[test]
+fn a_stock_jar_with_a_dex_import_is_built_as_the_installed_jar() {
+    assert_stock_change_builds_installed_file(fitted_to_random_bin(|data| {
+        let stock = unsigned_apk(data);
+        StockChange {
+            installed: installed_dex_import_jar(&stock).unwrap(),
+            change: ChangeKind::DexImport {},
+            stock,
+        }
+    }));
+}
+
+#[test]
+fn a_stock_apk_with_an_app_import_is_built_as_signapk_writes_it() {
+    assert_stock_change_builds_installed_file(fitted_to_random_bin(|data| {
+        let stock = unsigned_apk(data);
+        let signer = build_signed_apk(data);
+        let offset = split_signature(&signer).unwrap().offset;
+        let signature = written_signature(&signer, offset);
+        let entries = signed_apk_entries(&stock).unwrap();
+        let records_and_block = signature.records_and_block.as_bytes();
+        let directory = [
+            &entries.directory[..],
+            signature.signer_directory_entries.as_bytes(),
+        ]
+        .concat();
+        let end = end_record(
+            read_directory_entries(&directory).unwrap().len(),
+            directory.len(),
+            to_len(entries.records.len() + records_and_block.len()),
+            &[],
+        )
+        .unwrap();
+        StockChange {
+            installed: [&entries.records[..], records_and_block, &directory, &end].concat(),
+            change: ChangeKind::AppImport { offset, signature },
+            stock,
+        }
+    }));
 }
