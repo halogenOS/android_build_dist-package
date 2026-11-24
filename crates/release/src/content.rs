@@ -61,39 +61,33 @@ pub enum Content {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fixups: Vec<Fixup>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        change: Option<SourceChange>,
+        change: Option<ChangeKind>,
         sha256: Sha256Digest,
         size: u64,
     },
 }
 
+/// How the build changed a blob of a git repository, with the size of the file that it made.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum SourceChange {
-    SignatureCut {
-        offset: u64,
-        size: u64,
-        signature: ApkSignature,
-    },
-    DexImport {
-        size: u64,
-    },
-    AppImport {
-        offset: u64,
-        size: u64,
-        signature: ApkSignature,
-    },
+pub struct SourceChange {
+    #[serde(flatten)]
+    pub kind: ChangeKind,
+    pub size: u64,
 }
 
-impl SourceChange {
-    #[must_use]
-    pub fn size(&self) -> u64 {
-        match self {
-            Self::SignatureCut { size, .. }
-            | Self::DexImport { size }
-            | Self::AppImport { size, .. } => *size,
-        }
-    }
+/// How the build changed a file that it took from a source.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChangeKind {
+    SignatureCut {
+        offset: u64,
+        signature: ApkSignature,
+    },
+    DexImport {},
+    AppImport {
+        offset: u64,
+        signature: ApkSignature,
+    },
 }
 
 /// The bytes that the signing of an APK wrote. The entries of the APK before `offset` and their
@@ -169,7 +163,7 @@ impl Content {
         match self {
             Self::Fetched { blob, edit } => edit.as_ref().map_or(blob.size, |edit| edit.size),
             Self::Stock { size, .. } => *size,
-            Self::Changed { change, .. } => change.size(),
+            Self::Changed { change, .. } => change.size,
         }
     }
 
@@ -285,6 +279,46 @@ mod tests {
         assert!(Signature::new(Vec::new()).is_none());
         let error = serde_json::from_str::<Signature>("\"\"").unwrap_err();
         assert!(error.to_string().starts_with("the signature is empty"));
+    }
+
+    #[test]
+    fn the_change_of_a_blob_carries_the_size_of_the_file_beside_its_kind() {
+        let change: SourceChange =
+            serde_json::from_str(r#"{"kind": "dex_import", "size": 7}"#).unwrap();
+        assert_eq!(
+            change,
+            SourceChange {
+                kind: ChangeKind::DexImport {},
+                size: 7,
+            }
+        );
+        let written = serde_json::to_string(&change).unwrap();
+        assert_eq!(
+            serde_json::from_str::<SourceChange>(&written).unwrap(),
+            change
+        );
+    }
+
+    #[test]
+    fn the_change_of_a_blob_with_an_unknown_field_is_refused() {
+        let error = serde_json::from_str::<SourceChange>(
+            r#"{"kind": "dex_import", "size": 7, "extra": 1}"#,
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("unknown field `extra`"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_change_of_a_stock_file_with_a_size_of_its_own_is_refused() {
+        let error =
+            serde_json::from_str::<ChangeKind>(r#"{"kind": "dex_import", "size": 7}"#).unwrap_err();
+        assert!(
+            error.to_string().contains("unknown field `size`"),
+            "{error}"
+        );
     }
 
     #[test]

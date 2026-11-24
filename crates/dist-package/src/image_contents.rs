@@ -14,8 +14,8 @@ use byte_io::{Body, ByteSource, Scratch, SourceBody, read_all, to_len};
 use dex_import::installed_dex_import_jar;
 use fs_read::Entry;
 use release::{
-    ApkSignature, Base64Bytes, Content, Delta, DeltaPieces, Edit, ImagePath, LFS_POINTER_START,
-    PartitionName, ReleaseFile, Signature, SourceBlob, SourceChange,
+    ApkSignature, Base64Bytes, ChangeKind, Content, Delta, DeltaPieces, Edit, ImagePath,
+    LFS_POINTER_START, PartitionName, ReleaseFile, Signature, SourceBlob, SourceChange,
 };
 use sha256::Sha256Digest;
 use zip_records::read_central_directory;
@@ -226,7 +226,7 @@ impl ImageFile<'_> {
                     size: source_size,
                 };
                 if built {
-                    let change = self
+                    let kind = self
                         .read()?
                         .source_change(blob.path.as_str(), &ours.read()?)
                         .map_err(|cause| {
@@ -238,7 +238,10 @@ impl ImageFile<'_> {
                     Content::Changed {
                         blob,
                         edit,
-                        change,
+                        change: SourceChange {
+                            kind,
+                            size: self.body.len(),
+                        },
                         sha256,
                     }
                 } else {
@@ -385,7 +388,7 @@ impl ReadImageFile {
         &self,
         source_path: &str,
         source_bytes: &[u8],
-    ) -> Result<SourceChange, ChangeCause> {
+    ) -> Result<ChangeKind, ChangeCause> {
         if source_bytes.starts_with(LFS_POINTER_START.as_bytes()) {
             return Err(ChangeCause::LfsPointer);
         }
@@ -396,39 +399,26 @@ impl ReadImageFile {
         }
     }
 
-    fn dex_import(&self, blob: &[u8]) -> Result<SourceChange, ChangeCause> {
+    fn dex_import(&self, blob: &[u8]) -> Result<ChangeKind, ChangeCause> {
         let installed = installed_dex_import_jar(blob).map_err(ChangeCause::DexImport)?;
         if Sha256Digest::of(&installed) != self.sha256 {
             return Err(ChangeCause::DexImportDiffers);
         }
-        Ok(SourceChange::DexImport { size: self.size() })
+        Ok(ChangeKind::DexImport {})
     }
 
-    fn signed_change(&self, blob: &[u8]) -> Result<SourceChange, ChangeCause> {
+    fn signed_change(&self, blob: &[u8]) -> Result<ChangeKind, ChangeCause> {
         let part = split_signature(&self.bytes).map_err(ChangeCause::NotSigned)?;
         let start = &self.bytes[..self.bytes.len() - part.bytes.len()];
         let offset = part.offset;
-        let size = self.size();
         let signature = apk_signature(part.bytes, offset)?;
         if blob.starts_with(start) {
-            return Ok(SourceChange::SignatureCut {
-                offset,
-                size,
-                signature,
-            });
+            return Ok(ChangeKind::SignatureCut { offset, signature });
         }
         match signapk_difference(blob, start) {
-            None => Ok(SourceChange::AppImport {
-                offset,
-                size,
-                signature,
-            }),
+            None => Ok(ChangeKind::AppImport { offset, signature }),
             Some(signapk) => Err(ChangeCause::StartDiffers { offset, signapk }),
         }
-    }
-
-    fn size(&self) -> u64 {
-        to_len(self.bytes.len())
     }
 }
 

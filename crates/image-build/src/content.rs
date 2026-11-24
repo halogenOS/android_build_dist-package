@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use byte_io::{Body, SourceBody};
-use release::{Content, ImagePath, SourceChange};
+use release::{ChangeKind, Content, ImagePath};
 
 use crate::app_import::installed_apk;
 use crate::delta::edited_file;
@@ -25,7 +25,7 @@ pub(crate) fn unfree_content(file: &FileToFill<'_>) -> Result<Rc<dyn Body>, Imag
     };
     match file.content {
         Content::Fetched { .. } => Ok(ours),
-        Content::Changed { change, .. } => changed_file(ours, change, file.path),
+        Content::Changed { change, .. } => changed_file(ours, &change.kind, file.path),
         Content::Stock { fixups, change, .. } => {
             let fixed =
                 fixed_stock_file(ours, fixups).map_err(|source| ImageBuildError::StockFixup {
@@ -42,23 +42,22 @@ pub(crate) fn unfree_content(file: &FileToFill<'_>) -> Result<Rc<dyn Body>, Imag
 
 fn changed_file(
     file: Rc<dyn Body>,
-    change: &SourceChange,
+    change: &ChangeKind,
     path: &ImagePath,
 ) -> Result<Rc<dyn Body>, ImageBuildError> {
     match change {
-        SourceChange::SignatureCut {
-            offset, signature, ..
-        } => signed_apk(file, *offset, signature).map_err(|source| ImageBuildError::SignatureCut {
-            path: path.clone(),
-            source,
-        }),
-        SourceChange::DexImport { .. } => {
+        ChangeKind::SignatureCut { offset, signature } => signed_apk(file, *offset, signature)
+            .map_err(|source| ImageBuildError::SignatureCut {
+                path: path.clone(),
+                source,
+            }),
+        ChangeKind::DexImport {} => {
             installed_jar(&*file).map_err(|source| ImageBuildError::DexImport {
                 path: path.clone(),
                 source,
             })
         }
-        SourceChange::AppImport { signature, .. } => {
+        ChangeKind::AppImport { signature, .. } => {
             installed_apk(&*file, signature).map_err(|source| ImageBuildError::AppImport {
                 path: path.clone(),
                 source,

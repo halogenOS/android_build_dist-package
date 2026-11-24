@@ -11,9 +11,9 @@ use sha256::Sha256Digest;
 
 use crate::format_version::read_release_parts;
 use crate::{
-    ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion, GitRepository,
-    ImagePath, Origin, Package, PartitionName, ReleaseError, ReleaseName, Source, SourceBlob,
-    SourceChange, SourceIndex, SourceUse,
+    ChangeKind, ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion,
+    GitRepository, ImagePath, Origin, Package, PartitionName, ReleaseError, ReleaseName, Source,
+    SourceBlob, SourceChange, SourceIndex, SourceUse,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -438,9 +438,9 @@ fn content_lengths(content: &Content) -> impl Iterator<Item = u64> {
 }
 
 fn change_length(change: &SourceChange) -> u64 {
-    match change {
-        SourceChange::SignatureCut { signature, .. } => signature.written_len(),
-        SourceChange::DexImport { size } | SourceChange::AppImport { size, .. } => *size,
+    match &change.kind {
+        ChangeKind::SignatureCut { signature, .. } => signature.written_len(),
+        ChangeKind::DexImport {} | ChangeKind::AppImport { .. } => change.size,
     }
 }
 
@@ -490,7 +490,6 @@ fn check_built_image(
 pub enum ContentFault {
     Source(SourceFault),
     SignatureOutsideBlob { offset: u64, blob_size: u64 },
-    ChangedSizeDiffers { listed: u64, changed: u64 },
     Delta(DeltaFault),
 }
 
@@ -512,19 +511,15 @@ fn check_content(parts: &ReleaseParts, content: &Content) -> Result<(), ContentF
     match content {
         Content::Changed {
             blob,
-            change: SourceChange::SignatureCut { offset, .. },
+            change:
+                SourceChange {
+                    kind: ChangeKind::SignatureCut { offset, .. },
+                    ..
+                },
             ..
         } if *offset == 0 || *offset > blob.size => Err(ContentFault::SignatureOutsideBlob {
             offset: *offset,
             blob_size: blob.size,
-        }),
-        Content::Stock {
-            change: Some(change),
-            size,
-            ..
-        } if change.size() != *size => Err(ContentFault::ChangedSizeDiffers {
-            listed: *size,
-            changed: change.size(),
         }),
         Content::Fetched { .. } | Content::Changed { .. } | Content::Stock { .. } => Ok(()),
     }

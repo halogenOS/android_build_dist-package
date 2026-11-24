@@ -86,13 +86,6 @@ impl fmt::Display for ReleaseError {
                      blob of {}",
                     counted(*blob_size, "byte", "bytes")
                 ),
-                ContentFault::ChangedSizeDiffers { listed, changed } => write!(
-                    f,
-                    "{path} of the image of {partition} is listed with {}, and the change of its \
-                     stock file makes {}",
-                    counted(*listed, "byte", "bytes"),
-                    counted(*changed, "byte", "bytes")
-                ),
                 ContentFault::Source(SourceFault::WrongKind { index, needed }) => write!(
                     f,
                     "{path} of the image of {partition} is fetched from source {}, which is not \
