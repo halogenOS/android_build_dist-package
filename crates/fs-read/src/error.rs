@@ -138,6 +138,7 @@ pub enum UnsupportedLayout {
     DataLayout { layout: u16 },
     FileWithoutExtents,
     MultiBlockPcluster { blocks: u32 },
+    ChunkFormat { format: u16 },
 }
 
 impl fmt::Display for UnsupportedLayout {
@@ -172,6 +173,10 @@ impl fmt::Display for UnsupportedLayout {
             Self::MultiBlockPcluster { blocks } => write!(
                 f,
                 "an LZ4 pcluster takes {blocks} blocks, and only pclusters of one block are filled"
+            ),
+            Self::ChunkFormat { format } => write!(
+                f,
+                "a chunk-based file has the chunk format {format:#06x}, and only chunks located by block addresses are read"
             ),
         }
     }

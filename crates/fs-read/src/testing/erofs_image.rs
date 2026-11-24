@@ -65,6 +65,7 @@ pub enum DataLayout {
     CompressedFull,
     FlatInline,
     CompressedCompact,
+    ChunkBased,
 }
 
 impl DataLayout {
@@ -74,6 +75,7 @@ impl DataLayout {
             Self::CompressedFull => 1,
             Self::FlatInline => 2,
             Self::CompressedCompact => 3,
+            Self::ChunkBased => 4,
         }
     }
 }

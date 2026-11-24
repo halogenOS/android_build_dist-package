@@ -18,7 +18,7 @@ fn content_at(files: &ImageFiles, path: &str) -> Option<Vec<u8>> {
     files
         .file(path)
         .unwrap()
-        .map(|body| read_all(body.as_ref()).unwrap())
+        .map(|file| read_all(file.body.as_ref()).unwrap())
 }
 
 #[test]

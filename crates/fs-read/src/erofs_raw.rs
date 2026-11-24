@@ -5,12 +5,12 @@ use byte_io::{ByteSource, to_len, u32_le};
 use file_meta::{Metadata, XATTR_INDEX_SECURITY, Xattr};
 use lamfold::NodeId;
 
-use crate::erofs_compressed::{CompressedFile, IndexLayout, stored_runs};
+use crate::erofs_compressed::{CompressedFile, IndexLayout, first_pcluster_at, stored_runs};
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
 use crate::image_bytes::{ImageBytes, ReadWindow};
 use crate::inode::RawInode;
 use crate::structure::{Structure, StructureBytes};
-use crate::{Format, RunCoding, StoredFile, StoredRun};
+use crate::{DataStart, Format, RunCoding, StoredFile, StoredRun};
 
 const FORMAT: Format = Format::Erofs;
 
@@ -35,6 +35,11 @@ const LAYOUT_FLAT_PLAIN: u16 = 0;
 const LAYOUT_FLAT_INLINE: u16 = 2;
 const LAYOUT_COMPRESSED_FULL: u16 = 1;
 const LAYOUT_COMPRESSED_COMPACT: u16 = 3;
+const LAYOUT_CHUNK_BASED: u16 = 4;
+const CHUNK_BLOCK_BITS_MASK: u16 = 0x001F;
+const CHUNK_TABLE_ALIGNMENT: u64 = 4;
+const CHUNK_ADDRESS_SIZE: usize = 4;
+const CHUNK_HOLE: u32 = u32::MAX;
 const MAP_HEADER_ALIGNMENT: u64 = 8;
 const INODE_FORMAT: usize = 0;
 const INODE_XATTR_ICOUNT: usize = 2;
@@ -223,25 +228,83 @@ impl RawErofs {
         }))
     }
 
-    pub(crate) fn stored_file(&self, nid: Nid) -> Result<StoredFile, FsReadError> {
-        let head = self.read_inode_head(nid)?;
-        let size = if head.is_extended() {
+    fn file_size(&self, head: &InodeHead) -> Result<u64, FsReadError> {
+        Ok(if head.is_extended() {
             let extended = self.inodes.read(head.at, EXTENDED_INODE_SIZE)?;
             u64::from(extended.u32(INODE_SIZE)?) | (u64::from(extended.u32(INODE_SIZE + 4)?) << 32)
         } else {
             u64::from(head.fixed.u32(INODE_SIZE)?)
+        })
+    }
+
+    fn blocks_at(&self, head: &InodeHead) -> Result<u64, FsReadError> {
+        self.image.locate(
+            0,
+            u64::from(head.fixed.u32(INODE_START_BLOCK)?),
+            self.block_size,
+        )
+    }
+
+    pub(crate) fn data_start(&self, nid: Nid) -> Result<Option<DataStart>, FsReadError> {
+        let head = self.read_inode_head(nid)?;
+        let size = self.file_size(&head)?;
+        if size == 0 {
+            return Ok(None);
+        }
+        let image_offset = if let Some(file) = self.compressed_file_of(&head)? {
+            first_pcluster_at(&file, size)?
+        } else {
+            match head.layout() {
+                LAYOUT_FLAT_INLINE if size < to_len(self.block_size) => {
+                    Some(head.end_at(&self.image)?)
+                }
+                LAYOUT_FLAT_PLAIN | LAYOUT_FLAT_INLINE => Some(self.blocks_at(&head)?),
+                LAYOUT_CHUNK_BASED => self.first_chunk_at(&head, size)?,
+                layout => {
+                    return Err(head
+                        .fixed
+                        .unsupported(UnsupportedLayout::DataLayout { layout }));
+                }
+            }
         };
+        Ok(image_offset.map(|image_offset| DataStart { image_offset }))
+    }
+
+    fn first_chunk_at(&self, head: &InodeHead, size: u64) -> Result<Option<u64>, FsReadError> {
+        let format = head.fixed.u16(INODE_START_BLOCK)?;
+        if format & !CHUNK_BLOCK_BITS_MASK != 0 {
+            return Err(head
+                .fixed
+                .unsupported(UnsupportedLayout::ChunkFormat { format }));
+        }
+        let chunk_size = to_len(self.block_size) << (format & CHUNK_BLOCK_BITS_MASK);
+        let table_at = head
+            .end_at(&self.image)?
+            .checked_next_multiple_of(CHUNK_TABLE_ALIGNMENT)
+            .ok_or_else(|| head.fixed.corrupt(Corruption::OffsetOverflows))?;
+        for chunk in 0..size.div_ceil(chunk_size) {
+            let entry_at = self.image.locate(table_at, chunk, CHUNK_ADDRESS_SIZE)?;
+            let blkaddr = self.inodes.read(entry_at, CHUNK_ADDRESS_SIZE)?.u32(0)?;
+            if blkaddr != CHUNK_HOLE {
+                return self
+                    .image
+                    .locate(0, u64::from(blkaddr), self.block_size)
+                    .map(Some);
+            }
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn stored_file(&self, nid: Nid) -> Result<StoredFile, FsReadError> {
+        let head = self.read_inode_head(nid)?;
+        let size = self.file_size(&head)?;
         if let Some(file) = self.compressed_file_of(&head)? {
             return Ok(StoredFile {
                 size,
                 runs: stored_runs(&file, size)?,
             });
         }
-        let blocks_at = self.image.locate(
-            0,
-            u64::from(head.fixed.u32(INODE_START_BLOCK)?),
-            self.block_size,
-        )?;
+        let blocks_at = self.blocks_at(&head)?;
         let block_len = match head.layout() {
             LAYOUT_FLAT_PLAIN => size,
             LAYOUT_FLAT_INLINE => {

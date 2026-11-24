@@ -162,6 +162,12 @@ pub fn walk_with_metadata(source: Rc<dyn ByteSource>) -> Result<Walked, FsReadEr
     }
 }
 
+pub struct ImageFile {
+    pub body: Rc<dyn Body>,
+    /// `None` when the file stores no bytes, as an empty file or a file of only holes.
+    pub data_start: Option<DataStart>,
+}
+
 pub struct ImageFiles(Lookup);
 
 enum Lookup {
@@ -183,12 +189,14 @@ impl ImageFiles {
         }))
     }
 
-    /// The bytes of the regular file at `path`, or `None` when `path` is not a regular file.
+    /// The bytes of the regular file at `path` and where they start, or `None` when `path` is not
+    /// a regular file.
     ///
     /// # Errors
     ///
-    /// Fails when the directories on `path` or the file cannot be read.
-    pub fn file(&self, path: &str) -> Result<Option<Rc<dyn Body>>, FsReadError> {
+    /// Fails when the directories on `path`, the file or the place of its first bytes cannot be
+    /// read.
+    pub fn file(&self, path: &str) -> Result<Option<ImageFile>, FsReadError> {
         match &self.0 {
             Lookup::Erofs(files) => files.file(path),
             Lookup::Ext4(files) => files.file(path),
@@ -206,20 +214,5 @@ impl ImageFiles {
             Lookup::Erofs(files) => files.stored_file(path),
             Lookup::Ext4(files) => files.stored_file(path),
         }
-    }
-
-    /// Where the image stores the first bytes of the regular file at `path`, or `None` when `path`
-    /// is not a regular file or the file does not store bytes, as an empty file or a file of only
-    /// holes.
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`stored_file`](Self::stored_file) does.
-    pub fn data_start(&self, path: &str) -> Result<Option<DataStart>, FsReadError> {
-        Ok(self.stored_file(path)?.and_then(|file| {
-            file.runs.first().map(|run| DataStart {
-                image_offset: run.image_offset,
-            })
-        }))
     }
 }

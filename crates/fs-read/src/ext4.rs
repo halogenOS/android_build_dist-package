@@ -9,7 +9,7 @@ use crate::error::FsReadError;
 use crate::ext4_raw::{ROOT_INODE, RawExt4};
 use crate::inode::{NoMetadata, VisitedDirectories, join_relative};
 use crate::reader::{ReadFailure, SourceReader};
-use crate::{Entry, Format, IMAGE_ROOT, StoredFile, Walked, WalkedEntry};
+use crate::{Entry, Format, IMAGE_ROOT, ImageFile, StoredFile, Walked, WalkedEntry};
 
 const FILE_TYPE_MASK: u16 = 0o17_0000;
 const FILE_TYPE_DIRECTORY: u16 = 0o04_0000;
@@ -365,11 +365,13 @@ impl Ext4Files {
             .transpose()
     }
 
-    pub(crate) fn file(&self, path: &str) -> Result<Option<Rc<dyn Body>>, FsReadError> {
+    pub(crate) fn file(&self, path: &str) -> Result<Option<ImageFile>, FsReadError> {
         self.regular_inode(path)?
-            .map(|_number| {
-                let body: Rc<dyn Body> = Rc::new(self.image.body(join_path(path))?);
-                Ok(body)
+            .map(|number| {
+                Ok(ImageFile {
+                    body: Rc::new(self.image.body(join_path(path))?),
+                    data_start: self.raw()?.data_start(number)?,
+                })
             })
             .transpose()
     }

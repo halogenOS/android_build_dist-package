@@ -7,7 +7,7 @@ use crate::error::{Corruption, FsReadError, UnsupportedLayout};
 use crate::image_bytes::{ImageBytes, ReadWindow};
 use crate::inode::RawInode;
 use crate::structure::{Structure, StructureBytes};
-use crate::{Format, RunCoding, StoredFile, StoredRun};
+use crate::{DataStart, Format, RunCoding, StoredFile, StoredRun};
 
 const FORMAT: Format = Format::Ext4;
 
@@ -186,6 +186,11 @@ impl RawExt4 {
     }
 
     fn inode(&self, number: u32) -> Result<Structure, FsReadError> {
+        self.inode_table
+            .read(self.inode_at(number)?, self.inode_size)
+    }
+
+    fn inode_at(&self, number: u32) -> Result<u64, FsReadError> {
         let index = number
             .checked_sub(1)
             .ok_or_else(|| self.image.corrupt(Corruption::InodeNumberZero))?;
@@ -206,10 +211,7 @@ impl RawExt4 {
             table |= u64::from(descriptor.u32(GD_INODE_TABLE_HIGH)?) << 32;
         }
         let table_at = self.image.locate(0, table, self.block_size)?;
-        let inode_at = self
-            .image
-            .locate(table_at, index_in_group, self.inode_size)?;
-        self.inode_table.read(inode_at, self.inode_size)
+        self.image.locate(table_at, index_in_group, self.inode_size)
     }
 
     fn block_through(&self, window: &ReadWindow, number: u64) -> Result<Structure, FsReadError> {
@@ -371,6 +373,24 @@ impl RawExt4 {
             });
         }
         Ok(StoredFile { size, runs })
+    }
+
+    pub(crate) fn data_start(&self, number: u32) -> Result<Option<DataStart>, FsReadError> {
+        let inode_at = self.inode_at(number)?;
+        let inode = self.inode_table.read(inode_at, self.inode_size)?;
+        let inode = inode.as_view();
+        if inode_size_of(inode)? == 0 {
+            return Ok(None);
+        }
+        let image_offset = if inode.u32(INODE_FLAGS)? & INODE_FLAG_INLINE_DATA != 0 {
+            Some(self.image.add(inode_at, to_len(INODE_BLOCK_MAP))?)
+        } else {
+            self.data_blocks(inode, 1)?
+                .first()
+                .map(|&block| self.image.locate(0, block, self.block_size))
+                .transpose()?
+        };
+        Ok(image_offset.map(|image_offset| DataStart { image_offset }))
     }
 
     fn read_extents(&self, inode: StructureBytes<'_>) -> Result<Vec<Extent>, FsReadError> {

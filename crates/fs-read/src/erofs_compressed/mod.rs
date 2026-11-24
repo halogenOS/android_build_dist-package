@@ -7,7 +7,7 @@ mod stored;
 
 pub use decode::PclusterAlgorithm;
 pub(crate) use reader::CompressedReader;
-pub(crate) use stored::stored_runs;
+pub(crate) use stored::{first_pcluster_at, stored_runs};
 
 use crate::image_bytes::ImageBytes;
 

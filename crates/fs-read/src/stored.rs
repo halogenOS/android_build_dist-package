@@ -5,8 +5,7 @@ use std::ops::Range;
 
 use byte_io::to_len;
 
-/// Where the image stores the first bytes of a file, the place it fetches first when it reads the
-/// file.
+/// Where the image stores the first bytes of a file, the place a read of the file fetches first.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct DataStart {
     pub image_offset: u64,
