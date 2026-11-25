@@ -186,6 +186,7 @@ impl Image {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct BuiltImage {
     pub size: u64,
@@ -195,6 +196,7 @@ pub struct BuiltImage {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct WrittenImage {
     pub sha256: Sha256Digest,
@@ -213,6 +215,7 @@ impl BuiltImage {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
     Flash {
@@ -230,6 +233,10 @@ pub enum Step {
         if_wipe: bool,
     },
 }
+
+#[cfg(feature = "tsify")]
+#[wasm_bindgen::prelude::wasm_bindgen(typescript_custom_section)]
+const STEP_KIND_DECLARATION: &str = r#"export type StepKind = Step["step"];"#;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Release(ReleaseParts);

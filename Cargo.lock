@@ -64,12 +64,14 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "blob-fixups"
 version = "1.0.0"
-source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=a3dd4d922fdbf0c5cf55153d9eae990f54715265#a3dd4d922fdbf0c5cf55153d9eae990f54715265"
+source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=026ed00eae4fc1168bd705d40044629a84a417d0#026ed00eae4fc1168bd705d40044629a84a417d0"
 dependencies = [
  "elf-needed",
  "regex-automata",
  "regex-syntax",
  "serde",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -90,11 +92,13 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 [[package]]
 name = "byte-delta"
 version = "1.0.0"
-source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006#c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006"
+source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=026ed00eae4fc1168bd705d40044629a84a417d0#026ed00eae4fc1168bd705d40044629a84a417d0"
 dependencies = [
  "base64",
  "serde",
  "serde_json",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -280,7 +284,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "elf-needed"
 version = "1.0.0"
-source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=a3dd4d922fdbf0c5cf55153d9eae990f54715265#a3dd4d922fdbf0c5cf55153d9eae990f54715265"
+source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=026ed00eae4fc1168bd705d40044629a84a417d0#026ed00eae4fc1168bd705d40044629a84a417d0"
 
 [[package]]
 name = "equivalent"
@@ -333,6 +337,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "futures-core"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
+
+[[package]]
+name = "futures-task"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
+
+[[package]]
+name = "futures-util"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
+dependencies = [
+ "futures-core",
+ "futures-task",
+ "pin-project-lite",
+ "slab",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -350,6 +378,8 @@ name = "git-commit"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -458,6 +488,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8dc09d2154098bbf4ef54eab6b117a3c24cbbffe94046b16ee6d6d4510584d3a"
 dependencies = [
  "cfg-if",
+ "futures-util",
  "wasm-bindgen",
 ]
 
@@ -582,6 +613,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "pin-project-lite"
+version = "0.2.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -674,6 +711,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha256",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -705,6 +744,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde-wasm-bindgen"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8302e169f0eddcc139c70f139d19d6467353af16f9fce27e8c30158036a1e16b"
+dependencies = [
+ "js-sys",
+ "serde",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "serde_core"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -722,6 +772,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "serde_derive_internals"
+version = "0.29.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18d26a20a969b9e3fdf2fc2d9f21eda6c40e2de84c9408bb5d3b05d499aae711"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -761,6 +822,8 @@ dependencies = [
  "byte-io",
  "serde",
  "sha2",
+ "tsify",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -768,6 +831,12 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "slab"
+version = "0.4.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "sparse-image"
@@ -796,6 +865,30 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tsify"
+version = "0.5.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea3af6b48c5c5624f7eb3c2f578d1335fadac433321980cae0063e8eb0acaa44"
+dependencies = [
+ "serde",
+ "serde-wasm-bindgen",
+ "tsify-macros",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "tsify-macros"
+version = "0.5.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef1e2e93369379d0a527c7d6632b58c55d52db7a106d8afbde3b354f3a57a9f1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn 2.0.119",
 ]
 
 [[package]]

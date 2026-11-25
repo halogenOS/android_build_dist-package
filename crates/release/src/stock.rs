@@ -7,6 +7,7 @@ use sha256::Sha256Digest;
 use crate::{StockPackageAddress, StockPackageName};
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct StockPackage {
     pub file_name: StockPackageName,

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 const COMMIT_DIGITS: usize = 40;
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(try_from = "String", into = "String")]
 pub struct GitCommit(String);
 

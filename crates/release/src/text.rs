@@ -95,6 +95,7 @@ macro_rules! name_type {
     ($(#[$doc:meta])* $name:ident, $is_valid:expr) => {
         $(#[$doc])*
         #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+        #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
         #[serde(try_from = "String", into = "String")]
         pub struct $name(String);
 

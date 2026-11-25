@@ -15,6 +15,7 @@ const DIGEST_LEN: usize = 32;
 const TEXT_LEN: usize = 2 * DIGEST_LEN;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type = "string"))]
 #[serde(try_from = "String", into = "String")]
 pub struct Sha256Digest([u8; DIGEST_LEN]);
 

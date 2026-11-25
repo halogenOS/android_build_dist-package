@@ -102,6 +102,7 @@ impl fmt::Display for SourceUse {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct GitRepository {
     pub repository: RepositoryName,

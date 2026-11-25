@@ -26,12 +26,14 @@ prost = { version = "=0.14.4", default-features = false, features = ["derive", "
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = "=0.11.1"
+tsify = { version = "=0.5.8", default-features = false, features = ["js"] }
 uuid = { version = "=1.29.3", default-features = false, features = ["v5"] }
+wasm-bindgen = "=0.2.130"
 zip = { version = "=9.2.0", default-features = false, features = ["deflate"] }
 
 apk-signature = { path = "crates/apk-signature" }
-blob-fixups = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "a3dd4d922fdbf0c5cf55153d9eae990f54715265" }
-byte-delta = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "c4fc5eadc4a920ccd5e2a37bd702fdfa4bcd7006" }
+blob-fixups = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "026ed00eae4fc1168bd705d40044629a84a417d0" }
+byte-delta = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "026ed00eae4fc1168bd705d40044629a84a417d0" }
 app-import = { path = "crates/app-import" }
 byte-file = { path = "crates/byte-file" }
 byte-io = { path = "crates/byte-io" }

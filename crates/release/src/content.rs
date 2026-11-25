@@ -9,10 +9,12 @@ use sha256::Sha256Digest;
 use crate::{Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath, SourceUse};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(transparent)]
 pub struct SourceIndex(pub usize);
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct SourceBlob {
     pub source: SourceIndex,
@@ -36,6 +38,7 @@ impl SourceBlob {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Content {
     Fetched {
@@ -71,8 +74,12 @@ pub enum Content {
 /// change applies to. A stock file without fixups does not list that size: the change applies to
 /// the stock file after its edit.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct StockChange {
+    // tsify declares a flattened named type as an interface that extends it, which TypeScript
+    // refuses for a union. Naming the type here makes tsify declare an intersection.
     #[serde(flatten)]
+    #[cfg_attr(feature = "tsify", tsify(type = "ChangeKind"))]
     pub kind: ChangeKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_size: Option<u64>,
@@ -80,14 +87,19 @@ pub struct StockChange {
 
 /// How the build changed a blob of a git repository, with the size of the file that it made.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct SourceChange {
+    // tsify declares a flattened named type as an interface that extends it, which TypeScript
+    // refuses for a union. Naming the type here makes tsify declare an intersection.
     #[serde(flatten)]
+    #[cfg_attr(feature = "tsify", tsify(type = "ChangeKind"))]
     pub kind: ChangeKind,
     pub size: u64,
 }
 
 /// How the build changed a file that it took from a source.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChangeKind {
     SignatureCut {
@@ -104,6 +116,7 @@ pub enum ChangeKind {
 /// The bytes that the signing of an APK wrote. The entries of the APK before `offset` and their
 /// entries of the central directory come from the source.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct ApkSignature {
     /// The records that the signer added and the APK signing block, from `offset` to the central
@@ -238,6 +251,7 @@ impl Content {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(try_from = "Base64Bytes", into = "Base64Bytes")]
 pub struct Signature(Base64Bytes);
 

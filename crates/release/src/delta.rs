@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct Edit {
     pub delta: Delta,
@@ -14,6 +15,7 @@ pub struct Edit {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Delta {
     Inline { pieces: DeltaPieces },
