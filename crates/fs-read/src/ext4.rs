@@ -9,7 +9,9 @@ use crate::error::FsReadError;
 use crate::ext4_raw::{ROOT_INODE, RawExt4};
 use crate::inode::{NoMetadata, VisitedDirectories, join_relative};
 use crate::reader::{ReadFailure, SourceReader};
-use crate::{Entry, Format, IMAGE_ROOT, ImageFile, StoredFile, Walked, WalkedEntry};
+use crate::{
+    DataStart, Entry, FilePlace, Format, IMAGE_ROOT, ImageFile, StoredFile, Walked, WalkedEntry,
+};
 
 const FILE_TYPE_MASK: u16 = 0o17_0000;
 const FILE_TYPE_DIRECTORY: u16 = 0o04_0000;
@@ -339,7 +341,18 @@ fn walk_dir<I: Ext4Inodes>(
 pub(crate) struct Ext4Files {
     image: Ext4Image,
     source: Rc<dyn ByteSource>,
-    raw: OnceCell<RawExt4>,
+    raw: OnceCell<Rc<RawExt4>>,
+}
+
+pub(crate) struct Ext4FilePlace {
+    raw: Rc<RawExt4>,
+    number: u32,
+}
+
+impl Ext4FilePlace {
+    pub(crate) fn data_start(&self) -> Result<Option<DataStart>, FsReadError> {
+        self.raw.data_start(self.number)
+    }
 }
 
 impl Ext4Files {
@@ -351,11 +364,11 @@ impl Ext4Files {
         })
     }
 
-    fn raw(&self) -> Result<&RawExt4, FsReadError> {
+    fn raw(&self) -> Result<&Rc<RawExt4>, FsReadError> {
         if let Some(raw) = self.raw.get() {
             return Ok(raw);
         }
-        let raw = RawExt4::open(Rc::clone(&self.source))?;
+        let raw = Rc::new(RawExt4::open(Rc::clone(&self.source))?);
         Ok(self.raw.get_or_init(|| raw))
     }
 
@@ -370,7 +383,10 @@ impl Ext4Files {
             .map(|number| {
                 Ok(ImageFile {
                     body: Rc::new(self.image.body(join_path(path))?),
-                    data_start: self.raw()?.data_start(number)?,
+                    place: FilePlace::Ext4(Ext4FilePlace {
+                        raw: Rc::clone(self.raw()?),
+                        number,
+                    }),
                 })
             })
             .transpose()

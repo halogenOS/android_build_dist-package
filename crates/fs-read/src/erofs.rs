@@ -11,7 +11,9 @@ use crate::erofs_raw::{Nid, RawErofs};
 use crate::error::FsReadError;
 use crate::inode::{NoMetadata, VisitedDirectories, join_relative};
 use crate::reader::{ReadFailure, SourceReader};
-use crate::{Entry, Format, IMAGE_ROOT, ImageFile, StoredFile, Walked, WalkedEntry};
+use crate::{
+    DataStart, Entry, FilePlace, Format, IMAGE_ROOT, ImageFile, StoredFile, Walked, WalkedEntry,
+};
 
 trait ErofsInodes {
     type Metadata;
@@ -233,6 +235,17 @@ impl<I: ErofsInodes> ErofsWalk<'_, I> {
 
 pub(crate) struct ErofsFiles(Rc<ErofsVolume>);
 
+pub(crate) struct ErofsFilePlace {
+    volume: Rc<ErofsVolume>,
+    nid: Nid,
+}
+
+impl ErofsFilePlace {
+    pub(crate) fn data_start(&self) -> Result<Option<DataStart>, FsReadError> {
+        self.volume.raw()?.data_start(self.nid)
+    }
+}
+
 impl ErofsFiles {
     pub(crate) fn open(source: Rc<dyn ByteSource>) -> Result<Self, FsReadError> {
         ErofsVolume::open(source).map(Self)
@@ -247,7 +260,10 @@ impl ErofsFiles {
                         node,
                         len,
                     }),
-                    data_start: self.0.raw()?.data_start(Nid::from_node(node))?,
+                    place: FilePlace::Erofs(ErofsFilePlace {
+                        volume: Rc::clone(&self.0),
+                        nid: Nid::from_node(node),
+                    }),
                 })
             })
             .transpose()

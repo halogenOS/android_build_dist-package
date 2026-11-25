@@ -325,7 +325,7 @@ impl fmt::Display for PartitionStateError {
             Self::PartitionName(source) => {
                 write!(
                     f,
-                    "a partition state of the metadata names no partition: {source}"
+                    "a partition state of the metadata does not contain a partition name: {source}"
                 )
             }
             Self::ValueCount {

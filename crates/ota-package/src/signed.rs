@@ -178,7 +178,9 @@ impl fmt::Display for SignedReadError {
                 f,
                 "its zip comment of {len} bytes is not a signature with the footer of signapk"
             ),
-            Self::Header(source) => write!(f, "the payload has no payload header: {source}"),
+            Self::Header(source) => {
+                write!(f, "the payload does not have a payload header: {source}")
+            }
             Self::Manifest(source) => {
                 write!(f, "the manifest of the payload cannot be decoded: {source}")
             }
@@ -192,7 +194,7 @@ impl fmt::Display for SignedReadError {
             ),
             Self::SignatureCount { count } => write!(
                 f,
-                "a signature message of the payload has {count} signatures, not one"
+                "a signature message of the payload has {count} signatures, but the reader expects one"
             ),
             Self::NotChunkOperation { partition, index } => write!(
                 f,

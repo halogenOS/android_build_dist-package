@@ -64,7 +64,7 @@ impl fmt::Display for Corruption {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::StructureReachesPastEnd => {
-                f.write_str("a structure reaches past the end of the image or of its block")
+                f.write_str("a structure extends past the end of the image or of its block")
             }
             Self::OffsetOverflows => f.write_str("an offset computed from the image overflows"),
             Self::SizeDoesNotFit => f.write_str("a size in the image does not fit in memory"),
@@ -75,7 +75,7 @@ impl fmt::Display for Corruption {
             Self::BlockSizeTooLarge { log_block_size } => {
                 write!(f, "block size 1024 << {log_block_size} is above 64 KiB")
             }
-            Self::NoInodesInBlockGroup => f.write_str("a block group has no inodes"),
+            Self::NoInodesInBlockGroup => f.write_str("a block group does not contain any inodes"),
             Self::InodeSize { size } => {
                 write!(f, "inode size {size} is outside 128 bytes up to one block")
             }
@@ -88,7 +88,7 @@ impl fmt::Display for Corruption {
             }
             Self::InodeExtraSize { size } => write!(
                 f,
-                "inode extra size {size} is not a multiple of four or reaches past the inode"
+                "inode extra size {size} is not a multiple of four or extends past the inode"
             ),
             Self::XattrBlockMagic => {
                 f.write_str("an attribute block does not start with its magic")
@@ -119,7 +119,7 @@ impl fmt::Display for Corruption {
                 f.write_str("a pcluster does not decode to the bytes its index gives")
             }
             Self::ReadAfterFailure => f.write_str(
-                "a compressed file is read again after a read of it failed, and the reader does not continue",
+                "a compressed file is read again after reading it failed, and the reader does not continue",
             ),
         }
     }
@@ -138,7 +138,6 @@ pub enum UnsupportedLayout {
     DataLayout { layout: u16 },
     FileWithoutExtents,
     MultiBlockPcluster { blocks: u32 },
-    ChunkFormat { format: u16 },
 }
 
 impl fmt::Display for UnsupportedLayout {
@@ -150,13 +149,13 @@ impl fmt::Display for UnsupportedLayout {
             }
             Self::XattrLongPrefix => f.write_str("an attribute name starts with a long prefix"),
             Self::XattrAreaWithoutEntries => {
-                f.write_str("an attribute area has a header and no entry")
+                f.write_str("an attribute area has a header and does not contain an entry")
             }
             Self::PclusterTailPacking => f.write_str(
                 "a compressed file stores data in its inode, in a packed inode or interlaced",
             ),
             Self::CompactIndexShape => f.write_str(
-                "a compact index has logical clusters above 4 KiB or no two-byte packing",
+                "a compact index has logical clusters above 4 KiB or does not use two-byte packing",
             ),
             Self::HolePcluster => f.write_str("a compressed file has a pcluster that is a hole"),
             Self::PclusterAlgorithm { algorithm } => write!(
@@ -172,11 +171,7 @@ impl fmt::Display for UnsupportedLayout {
             }
             Self::MultiBlockPcluster { blocks } => write!(
                 f,
-                "an LZ4 pcluster takes {blocks} blocks, and only pclusters of one block are filled"
-            ),
-            Self::ChunkFormat { format } => write!(
-                f,
-                "a chunk-based file has the chunk format {format:#06x}, and only chunks located by block addresses are read"
+                "an LZ4 pcluster has {blocks} blocks, and the reader fills only pclusters of one block"
             ),
         }
     }
@@ -226,7 +221,7 @@ impl fmt::Display for FsReadError {
             Self::OpenErofs(inner) => write!(f, "open erofs image: {inner}"),
             Self::WalkErofs(inner) => write!(f, "walk erofs image: {inner}"),
             Self::NonUtf8(what) => write!(f, "invalid UTF-8 in {what}"),
-            Self::MissingSymlinkTarget => f.write_str("symlink has no target"),
+            Self::MissingSymlinkTarget => f.write_str("symlink does not have a target"),
             Self::Corrupt { format, kind } => write!(f, "corrupt {format} image: {kind}"),
             Self::Unsupported { format, kind } => {
                 write!(f, "unsupported layout in {format} image: {kind}")

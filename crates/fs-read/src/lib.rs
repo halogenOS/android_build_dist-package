@@ -25,8 +25,8 @@ use std::rc::Rc;
 use byte_io::{Body, ByteSource, clamp_len};
 use file_meta::Metadata;
 
-use crate::erofs::{ErofsFiles, walk_erofs, walk_erofs_with_metadata};
-use crate::ext4::{Ext4Files, LOST_AND_FOUND, walk_ext4, walk_ext4_with_metadata};
+use crate::erofs::{ErofsFilePlace, ErofsFiles, walk_erofs, walk_erofs_with_metadata};
+use crate::ext4::{Ext4FilePlace, Ext4Files, LOST_AND_FOUND, walk_ext4, walk_ext4_with_metadata};
 
 pub(crate) const IMAGE_ROOT: &str = "/";
 
@@ -164,8 +164,28 @@ pub fn walk_with_metadata(source: Rc<dyn ByteSource>) -> Result<Walked, FsReadEr
 
 pub struct ImageFile {
     pub body: Rc<dyn Body>,
-    /// `None` when the file stores no bytes, as an empty file or a file of only holes.
-    pub data_start: Option<DataStart>,
+    place: FilePlace,
+}
+
+enum FilePlace {
+    Erofs(ErofsFilePlace),
+    Ext4(Ext4FilePlace),
+}
+
+impl ImageFile {
+    /// Where the image stores the first bytes of the file, to read several files in the order of
+    /// their data on disk. `None` when the file stores no bytes, as an empty file or a file of only
+    /// holes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the layout of the file cannot be read.
+    pub fn data_start(&self) -> Result<Option<DataStart>, FsReadError> {
+        match &self.place {
+            FilePlace::Erofs(place) => place.data_start(),
+            FilePlace::Ext4(place) => place.data_start(),
+        }
+    }
 }
 
 pub struct ImageFiles(Lookup);
@@ -189,13 +209,11 @@ impl ImageFiles {
         }))
     }
 
-    /// The bytes of the regular file at `path` and where they start, or `None` when `path` is not
-    /// a regular file.
+    /// The bytes of the regular file at `path`, or `None` when `path` is not a regular file.
     ///
     /// # Errors
     ///
-    /// Fails when the directories on `path`, the file or the place of its first bytes cannot be
-    /// read.
+    /// Fails when the directories on `path` or the file cannot be read.
     pub fn file(&self, path: &str) -> Result<Option<ImageFile>, FsReadError> {
         match &self.0 {
             Lookup::Erofs(files) => files.file(path),
