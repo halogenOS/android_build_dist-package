@@ -48,6 +48,7 @@ pub enum SourceError {
         fault: TransferFault,
         source: io::Error,
     },
+    Absent,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -126,6 +127,7 @@ impl Display for SourceError {
                 write!(f, "the host failed the read: {name}: {message}")
             }
             Self::Transfer { source, .. } => write!(f, "the transfer failed: {source}"),
+            Self::Absent => f.write_str("the bytes are not in the source yet"),
         }
     }
 }
@@ -144,7 +146,8 @@ impl Error for SourceError {
             | Self::BodyExceedsLength { .. }
             | Self::Integrity { .. }
             | Self::BodyChanged
-            | Self::Host { .. } => None,
+            | Self::Host { .. }
+            | Self::Absent => None,
         }
     }
 }
