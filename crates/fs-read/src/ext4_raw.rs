@@ -1,6 +1,7 @@
+use std::ops::Range;
 use std::rc::Rc;
 
-use byte_io::{ByteSource, to_len, u16_le, u32_le};
+use byte_io::{ByteSource, clamp_len, to_len, u16_le, u32_le};
 use file_meta::{Metadata, XATTR_INDEX_SECURITY, Xattr};
 
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
@@ -357,6 +358,41 @@ impl RawExt4 {
         if inode.u32(INODE_FLAGS)? & INODE_FLAG_EXTENTS == 0 {
             return Err(inode.unsupported(UnsupportedLayout::FileWithoutExtents));
         }
+        Ok(StoredFile {
+            size: inode_size_of(inode)?,
+            runs: self.extent_runs(inode)?,
+        })
+    }
+
+    pub(crate) fn data_ranges(&self, number: u32) -> Result<Vec<Range<u64>>, FsReadError> {
+        let inode_at = self.inode_at(number)?;
+        let inode = self.inode_table.read(inode_at, self.inode_size)?;
+        let inode = inode.as_view();
+        let flags = inode.u32(INODE_FLAGS)?;
+        if flags & INODE_FLAG_INLINE_DATA != 0 {
+            let start = self.image.add(inode_at, to_len(INODE_BLOCK_MAP))?;
+            let inline = start..self.image.add(start, to_len(INODE_BLOCK_MAP_LEN))?;
+            return Ok(vec![inline]);
+        }
+        if flags & INODE_FLAG_EXTENTS != 0 {
+            return Ok(self
+                .extent_runs(inode)?
+                .iter()
+                .map(StoredRun::image_range)
+                .collect());
+        }
+        let block_size = to_len(self.block_size);
+        let count = clamp_len(inode_size_of(inode)?.div_ceil(block_size), usize::MAX);
+        self.data_blocks(inode, count)?
+            .into_iter()
+            .map(|block| {
+                let start = self.image.locate(0, block, self.block_size)?;
+                Ok(start..self.image.add(start, block_size)?)
+            })
+            .collect()
+    }
+
+    fn extent_runs(&self, inode: StructureBytes<'_>) -> Result<Vec<StoredRun>, FsReadError> {
         let size = inode_size_of(inode)?;
         let block_size = to_len(self.block_size);
         let mut runs = Vec::new();
@@ -372,7 +408,7 @@ impl RawExt4 {
                 coding: RunCoding::Plain,
             });
         }
-        Ok(StoredFile { size, runs })
+        Ok(runs)
     }
 
     pub(crate) fn data_start(&self, number: u32) -> Result<Option<DataStart>, FsReadError> {

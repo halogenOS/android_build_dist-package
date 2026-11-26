@@ -1,4 +1,5 @@
 use std::cell::{OnceCell, RefCell, RefMut};
+use std::ops::Range;
 use std::rc::Rc;
 
 use byte_io::{Body, BodyReader, ByteSource, SourceError};
@@ -352,6 +353,10 @@ pub(crate) struct Ext4FilePlace {
 impl Ext4FilePlace {
     pub(crate) fn data_start(&self) -> Result<Option<DataStart>, FsReadError> {
         self.raw.data_start(self.number)
+    }
+
+    pub(crate) fn data_ranges(&self) -> Result<Vec<Range<u64>>, FsReadError> {
+        self.raw.data_ranges(self.number)
     }
 }
 

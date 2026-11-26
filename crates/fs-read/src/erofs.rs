@@ -1,4 +1,5 @@
 use std::cell::{OnceCell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 use byte_io::{Body, BodyReader, ByteSource, SourceError, to_len};
@@ -243,6 +244,10 @@ pub(crate) struct ErofsFilePlace {
 impl ErofsFilePlace {
     pub(crate) fn data_start(&self) -> Result<Option<DataStart>, FsReadError> {
         self.volume.raw()?.data_start(self.nid)
+    }
+
+    pub(crate) fn data_ranges(&self) -> Result<Vec<Range<u64>>, FsReadError> {
+        self.volume.raw()?.data_ranges(self.nid)
     }
 }
 

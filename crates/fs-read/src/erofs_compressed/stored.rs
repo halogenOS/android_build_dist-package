@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::ops::Range;
+
 use byte_io::to_len;
 
 use super::CompressedFile;
@@ -23,6 +25,21 @@ pub(crate) fn stored_runs(file: &CompressedFile, size: u64) -> Result<Vec<Stored
     Ok(runs)
 }
 
+pub(crate) fn pcluster_ranges(
+    file: &CompressedFile,
+    size: u64,
+) -> Result<Vec<Range<u64>>, FsReadError> {
+    let mut extents = Extents::open(file, size)?;
+    let mut ranges = Vec::new();
+    while let Some((extent, len)) = extents.next_with_len()? {
+        if len > 0 {
+            let start = pcluster_at(file, &extent)?;
+            ranges.push(start..file.image.add(start, pcluster_len(file, &extent)?)?);
+        }
+    }
+    Ok(ranges)
+}
+
 /// The first run of the file that stores bytes, without reading the index past it.
 pub(crate) fn first_stored_run(
     file: &CompressedFile,
@@ -40,9 +57,7 @@ pub(crate) fn first_stored_run(
 /// The run of `extent`, which decodes to `len` bytes of the file.
 fn stored_run(file: &CompressedFile, extent: &Extent, len: u64) -> Result<StoredRun, FsReadError> {
     let image_offset = pcluster_at(file, extent)?;
-    let stored_len = u64::from(extent.blocks)
-        .checked_mul(to_len(file.block_size))
-        .ok_or_else(|| file.image.corrupt(Corruption::OffsetOverflows))?;
+    let stored_len = pcluster_len(file, extent)?;
     let coding = match extent.coding {
         Coding::Plain if len <= stored_len => RunCoding::Plain,
         Coding::Plain => return Err(file.image.corrupt(Corruption::PclusterDoesNotDecode)),
@@ -73,6 +88,12 @@ fn stored_run(file: &CompressedFile, extent: &Extent, len: u64) -> Result<Stored
         image_offset,
         coding,
     })
+}
+
+fn pcluster_len(file: &CompressedFile, extent: &Extent) -> Result<u64, FsReadError> {
+    u64::from(extent.blocks)
+        .checked_mul(to_len(file.block_size))
+        .ok_or_else(|| file.image.corrupt(Corruption::OffsetOverflows))
 }
 
 fn pcluster_at(file: &CompressedFile, extent: &Extent) -> Result<u64, FsReadError> {

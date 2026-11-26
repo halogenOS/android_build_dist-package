@@ -1,11 +1,13 @@
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 
 use byte_io::{ByteSource, to_len, u32_le};
 use file_meta::{Metadata, XATTR_INDEX_SECURITY, Xattr};
 use lamfold::NodeId;
 
-use crate::erofs_compressed::{CompressedFile, IndexLayout, first_stored_run, stored_runs};
+use crate::erofs_compressed::{
+    CompressedFile, IndexLayout, first_stored_run, pcluster_ranges, stored_runs,
+};
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
 use crate::image_bytes::{ImageBytes, ReadWindow};
 use crate::inode::RawInode;
@@ -260,6 +262,18 @@ impl RawErofs {
             None => self.flat_runs(&head, size)?.collect(),
         };
         Ok(StoredFile { size, runs })
+    }
+
+    pub(crate) fn data_ranges(&self, nid: Nid) -> Result<Vec<Range<u64>>, FsReadError> {
+        let head = self.read_inode_head(nid)?;
+        let size = self.file_size(&head)?;
+        match self.compressed_file_of(&head)? {
+            Some(file) => pcluster_ranges(&file, size),
+            None => Ok(self
+                .flat_runs(&head, size)?
+                .map(|run| run.image_range())
+                .collect()),
+        }
     }
 
     /// The runs of a file of a flat layout, which has `size` bytes: its blocks, then the tail

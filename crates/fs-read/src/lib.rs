@@ -19,6 +19,7 @@ pub use error::{Corruption, FsReadError, UnknownMagic, UnsupportedLayout};
 pub use stored::{DataStart, Lz4Padding, RunCoding, StoredFile, StoredRun};
 
 use std::fmt;
+use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -184,6 +185,19 @@ impl ImageFile {
         match &self.place {
             FilePlace::Erofs(place) => place.data_start(),
             FilePlace::Ext4(place) => place.data_start(),
+        }
+    }
+
+    /// The ranges of the image that hold the bytes of the file, in the order of the file, each
+    /// whole block or compressed cluster that a read of the file decodes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the index or the block map of the file cannot be read.
+    pub fn data_ranges(&self) -> Result<Vec<Range<u64>>, FsReadError> {
+        match &self.place {
+            FilePlace::Erofs(place) => place.data_ranges(),
+            FilePlace::Ext4(place) => place.data_ranges(),
         }
     }
 }
