@@ -11,6 +11,7 @@ mod layout;
 mod lfs;
 mod package;
 mod release;
+mod requirement;
 mod source;
 mod stock;
 mod stock_span;
@@ -24,7 +25,7 @@ pub use content::{
     SourceChange, SourceIndex, StockChange,
 };
 pub use delta::{Delta, Edit};
-pub use error::{OtherSlotUnwritable, ReleaseError};
+pub use error::{OtherSlotUnwritable, ReleaseError, RequirementInOlderFormat};
 pub use format_version::FormatVersion;
 pub use git_commit::GitCommit;
 pub use layout::ReleaseFile;
@@ -35,15 +36,16 @@ pub use package::{
     UncompressedPayload,
 };
 pub use release::{
-    BuiltImage, ContentFault, FlashSlot, Image, Release, ReleaseParts, RequiredVariable,
-    Requirement, SourceFault, Step, UnknownVariable, WrittenImage, payload_images,
+    BuiltImage, ContentFault, FlashSlot, Image, Release, ReleaseParts, SourceFault, Step,
+    WrittenImage, payload_images,
 };
+pub use requirement::{InvalidVariable, PhoneFact, RequiredValue, RequiredVariable, Requirement};
 pub use source::{GitRepository, Source, SourceUse};
 pub use stock::StockPackage;
 pub use stock_span::{SpanEndsBeforeStart, StockSpan};
 pub use store::{BuiltImageFiles, BuiltImageStores, FileStore, StoredFile};
 pub use text::{
-    ImagePath, InvalidText, OtaCertificate, PartitionName, PropertyValue, ReleaseName,
-    RepositoryName, RepositoryPath, StockPackageAddress, StockPackageName, SuperGroupName,
-    TextKind,
+    ImagePath, InvalidText, OtaCertificate, PartitionName, PhonePartitionName, ProductName,
+    PropertyValue, ReleaseName, RepositoryName, RepositoryPath, StockPackageAddress,
+    StockPackageName, SuperGroupName, TextKind,
 };

@@ -6,7 +6,9 @@ use std::fmt;
 
 use counted::counted;
 
-use crate::{ContentFault, FormatVersion, ImagePath, PartitionName, SourceFault, SourceIndex};
+use crate::{
+    ContentFault, FormatVersion, ImagePath, PartitionName, Requirement, SourceFault, SourceIndex,
+};
 
 #[derive(Debug)]
 pub enum ReleaseError {
@@ -42,6 +44,7 @@ pub enum ReleaseError {
     ImageArchiveWithoutParts {
         index: SourceIndex,
     },
+    RequirementInOlderFormat(RequirementInOlderFormat),
     UncompressedPayloadMissing {
         format: FormatVersion,
     },
@@ -128,6 +131,7 @@ impl fmt::Display for ReleaseError {
                 "source {} of the release is an image archive without parts",
                 index.0
             ),
+            Self::RequirementInOlderFormat(fault) => fault.fmt(f),
             Self::UncompressedPayloadMissing { format } => write!(
                 f,
                 "the document has format {}, which lists the uncompressed payload, but its \
@@ -158,6 +162,27 @@ impl fmt::Display for ReleaseError {
                 f.write_str("the lengths of the release add up to 2^64 bytes or more")
             }
         }
+    }
+}
+
+#[derive(Debug)]
+pub struct RequirementInOlderFormat {
+    pub format: FormatVersion,
+    pub requirement: Requirement,
+}
+
+impl fmt::Display for RequirementInOlderFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the release requires {}", self.requirement.variable)?;
+        if let Some(product) = &self.requirement.for_product {
+            write!(f, " on the product {product}")?;
+        }
+        write!(
+            f,
+            ", but the document has format {}, which lists only requirements of the product and \
+             the versions on every product",
+            self.format.number()
+        )
     }
 }
 
@@ -289,6 +314,7 @@ impl Error for ReleaseError {
             | Self::OtherSlotUnwritable(_)
             | Self::SourceUnused { .. }
             | Self::ImageArchiveWithoutParts { .. }
+            | Self::RequirementInOlderFormat(_)
             | Self::UncompressedPayloadMissing { .. }
             | Self::UncompressedPayloadInOlderFormat { .. }
             | Self::UncompressedPayloadLayout { .. }

@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::error::Error;
-use std::fmt;
-use std::str::FromStr;
 
 use blob_fixups::Fixup;
 use byte_io::to_len;
@@ -15,8 +12,8 @@ use crate::format_version::read_release_parts;
 use crate::{
     ChangeKind, ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion,
     GitRepository, ImagePath, Origin, OtherSlotUnwritable, Package, PartitionName, ReleaseError,
-    ReleaseName, Source, SourceBlob, SourceChange, SourceIndex, SourceUse, StockChange,
-    UncompressedPayload,
+    ReleaseName, Requirement, RequirementInOlderFormat, Source, SourceBlob, SourceChange,
+    SourceIndex, SourceUse, StockChange, UncompressedPayload,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -37,86 +34,6 @@ impl ReleaseParts {
     pub fn is_slotted(&self, partition: &PartitionName) -> bool {
         self.package.partitions.contains_key(partition)
     }
-
-    #[must_use]
-    pub fn accepts_product(&self, product: &str) -> bool {
-        self.requirements.iter().any(|requirement| {
-            requirement.variable == RequiredVariable::Product
-                && requirement.values.iter().any(|value| value == product)
-        })
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(try_from = "String", into = "&'static str")]
-pub enum RequiredVariable {
-    Product,
-    VersionBootloader,
-    VersionBaseband,
-}
-
-impl RequiredVariable {
-    const ALL: [Self; 3] = [
-        Self::Product,
-        Self::VersionBootloader,
-        Self::VersionBaseband,
-    ];
-
-    #[must_use]
-    pub fn getvar_name(self) -> &'static str {
-        match self {
-            Self::Product => "product",
-            Self::VersionBootloader => "version-bootloader",
-            Self::VersionBaseband => "version-baseband",
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UnknownVariable(pub String);
-
-impl fmt::Display for UnknownVariable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{:?} is not a variable that a release can require",
-            self.0
-        )
-    }
-}
-
-impl Error for UnknownVariable {}
-
-impl FromStr for RequiredVariable {
-    type Err = UnknownVariable;
-
-    fn from_str(name: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|variable| variable.getvar_name() == name)
-            .ok_or_else(|| UnknownVariable(name.to_owned()))
-    }
-}
-
-impl TryFrom<String> for RequiredVariable {
-    type Error = UnknownVariable;
-
-    fn try_from(name: String) -> Result<Self, Self::Error> {
-        name.parse()
-    }
-}
-
-impl From<RequiredVariable> for &'static str {
-    fn from(variable: RequiredVariable) -> Self {
-        variable.getvar_name()
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Requirement {
-    pub variable: RequiredVariable,
-    pub values: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -284,6 +201,8 @@ impl Release {
     ///   slot of a logical partition or of a partition not written by the payload of the package,
     ///   or updates the super partition of a package that does not have one;
     /// * a payload partition does not have an image;
+    /// * a requirement is limited to one product, or names the variant, a slot or the type of a
+    ///   partition, in a format before 4;
     /// * the release lists a source that none of its images uses, or an image archive without
     ///   parts;
     /// * the package lists an uncompressed payload in a format before 4, does not list one in
@@ -322,6 +241,7 @@ impl Release {
             });
         }
         check_sources(&parts)?;
+        check_requirements(&parts)?;
         check_uncompressed_payload(&parts)?;
         if total_length(&parts).is_none() {
             return Err(ReleaseError::TooLarge);
@@ -427,6 +347,22 @@ fn check_sources(parts: &ReleaseParts) -> Result<(), ReleaseError> {
         }
     }
     Ok(())
+}
+
+fn check_requirements(parts: &ReleaseParts) -> Result<(), ReleaseError> {
+    match parts
+        .requirements
+        .iter()
+        .find(|requirement| requirement.is_limited())
+    {
+        Some(requirement) if !parts.format.lists_limited_requirements() => Err(
+            ReleaseError::RequirementInOlderFormat(RequirementInOlderFormat {
+                format: parts.format,
+                requirement: requirement.clone(),
+            }),
+        ),
+        Some(_) | None => Ok(()),
+    }
 }
 
 fn check_uncompressed_payload(parts: &ReleaseParts) -> Result<(), ReleaseError> {

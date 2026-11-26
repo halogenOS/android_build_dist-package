@@ -25,6 +25,9 @@ pub enum TextKind {
     PropertyValue,
     SuperGroupName,
     OtaCertificate,
+    PhonePartitionName,
+    ProductName,
+    RequiredValue,
 }
 
 impl TextKind {
@@ -48,7 +51,13 @@ impl TextKind {
                  spaces or control characters, and end its path in a file name"
             }
             Self::PropertyValue => "not be empty and not contain control characters",
-            Self::SuperGroupName => "not be empty and not contain spaces or control characters",
+            Self::SuperGroupName | Self::ProductName => {
+                "not be empty and not contain spaces or control characters"
+            }
+            Self::PhonePartitionName => {
+                "not be empty and not contain colons, spaces or control characters"
+            }
+            Self::RequiredValue => "not be empty, and not be * alone",
             Self::OtaCertificate => "be one PEM document of a certificate, as RFC 7468 writes it",
         }
     }
@@ -67,6 +76,9 @@ impl fmt::Display for TextKind {
             Self::PropertyValue => "build property value",
             Self::SuperGroupName => "group name of the super partition",
             Self::OtaCertificate => "certificate of the OTA key",
+            Self::PhonePartitionName => "partition name on the phone",
+            Self::ProductName => "product name",
+            Self::RequiredValue => "required value",
         })
     }
 }
@@ -196,8 +208,12 @@ fn last_segment(path: &str) -> &str {
 name_type!(PropertyValue, |text| !text.is_empty()
     && !text.contains(char::is_control));
 
-name_type!(SuperGroupName, |text| !text.is_empty()
-    && !text.contains(|c: char| c.is_whitespace() || c.is_control()));
+name_type!(SuperGroupName, is_one_word);
+
+name_type!(PhonePartitionName, |text| is_one_word(text)
+    && !text.contains(':'));
+
+name_type!(ProductName, is_one_word);
 
 name_type!(OtaCertificate, |text| pem_rfc7468::decode_vec(
     text.as_bytes()
@@ -231,6 +247,10 @@ fn is_dns_host(host: &str) -> bool {
         && host
             .split('.')
             .all(|label| is_plain_name(label, b"-") && !is_punycode(label))
+}
+
+fn is_one_word(text: &str) -> bool {
+    !text.is_empty() && !text.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
 fn is_relative_path(text: &str) -> bool {

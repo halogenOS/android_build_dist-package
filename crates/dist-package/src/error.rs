@@ -13,7 +13,9 @@ use dex_import::DexImportError;
 use failure_text::REPORT_DEFECT;
 use fs_read::FsReadError;
 use image_build::ImageBuildError;
-use release::{InvalidText, PartitionName, ReleaseError, ReleaseFile, SuperGroupName};
+use release::{
+    InvalidText, InvalidVariable, PartitionName, ReleaseError, ReleaseFile, SuperGroupName,
+};
 use sbom::{CreatedOutsideSpdxYears, SbomError};
 use sparse_image::{SparseImageError, SparseWriteError};
 use zip_records::ZipReadError;
@@ -28,6 +30,14 @@ use crate::unfree_files::UnfreeFilesError;
 #[derive(Debug)]
 pub(crate) enum BuildFileFault {
     UnknownLine(String),
+    InvalidVariable {
+        line: String,
+        source: InvalidVariable,
+    },
+    InvalidRequirementText {
+        line: String,
+        source: InvalidText,
+    },
     MissingValue(String),
     InvalidNumber {
         key: String,
@@ -53,6 +63,10 @@ impl fmt::Display for BuildFileFault {
         match self {
             Self::UnknownLine(line) => {
                 write!(f, "the line {line:?} is not a line read by the command")
+            }
+            Self::InvalidVariable { line, source } => write!(f, "in the line {line:?}, {source}"),
+            Self::InvalidRequirementText { line, source } => {
+                write!(f, "in the line {line:?}, {source}")
             }
             Self::MissingValue(key) => write!(f, "{key} is not set"),
             Self::InvalidNumber { key, value } => {

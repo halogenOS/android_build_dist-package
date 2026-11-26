@@ -30,6 +30,16 @@ impl FormatVersion {
         }
     }
 
+    /// Whether the document lists requirements limited to one product and requirements of the
+    /// variant, a slot or the type of a partition.
+    #[must_use]
+    pub fn lists_limited_requirements(self) -> bool {
+        match self {
+            Self::V1 | Self::V2 | Self::V3 => false,
+            Self::V4 => true,
+        }
+    }
+
     #[must_use]
     pub fn lists_uncompressed_payload(self) -> bool {
         match self {
