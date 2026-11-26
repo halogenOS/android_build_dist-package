@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
 use crate::{
-    Base64Bytes, ImagePath, OtaCertificate, PartitionName, PropertyValue, Signature, SuperGroupName,
+    Base64Bytes, ImagePath, OtaCertificate, PartitionName, PropertyValue, Signature,
+    SuperGroupName, WrittenImage,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -22,6 +23,29 @@ pub struct Package {
     pub payload_crc32: u32,
     pub signatures: PackageSignatures,
     pub sha256: Sha256Digest,
+    pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncompressed_payload: Option<UncompressedPayload>,
+}
+
+/// The signing run signs a payload beside the OTA package. Its operations contain the bytes of the
+/// images as they are. `ReleaseFile::PayloadMetadata` is the file with the bytes before the
+/// operation data. The operation data follows in the order of the manifest, and `signatures` ends
+/// the payload.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UncompressedPayload {
+    /// The SHA-256 and size of `ReleaseFile::PayloadMetadata`, the download check of that file.
+    /// It is not `METADATA_HASH` of `update_engine`. The resume id does not use it.
+    pub metadata_file: WrittenImage,
+    /// The length of the payload header and the manifest, `METADATA_SIZE` of `update_engine`.
+    pub metadata_size: u64,
+    /// The signatures message that ends the payload, over every byte before it except the
+    /// metadata signature.
+    pub signatures: Base64Bytes,
+    /// The SHA-256 of the whole payload. `update_engine` expects it in base64 as `FILE_HASH`.
+    pub sha256: Sha256Digest,
+    /// `FILE_SIZE` of `update_engine`.
     pub size: u64,
 }
 
@@ -40,6 +64,16 @@ pub enum ChunkOperationKind {
     Replace,
     ReplaceBz,
     ReplaceXz,
+}
+
+impl ChunkOperationKind {
+    #[must_use]
+    pub fn compresses(self) -> bool {
+        match self {
+            Self::Replace => false,
+            Self::ReplaceBz | Self::ReplaceXz => true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]

@@ -79,6 +79,7 @@ fn package() -> Package {
         },
         sha256: Sha256Digest::of(&[]),
         size: 0,
+        uncompressed_payload: None,
     }
 }
 
@@ -94,7 +95,7 @@ fn write(package: &Package) -> Result<Vec<u8>, PackageError> {
         source: Rc::new(MemorySource::new(image)),
     }];
     let mut written = Vec::new();
-    write_on_threads(package, images, 2, |bytes| {
+    write_on_threads(package, images, |bytes| {
         written.extend_from_slice(bytes);
     })?;
     Ok(written)

@@ -13,11 +13,15 @@ mod fastboot_info;
 mod files;
 mod image_contents;
 mod image_file_fault;
+mod ota_package_read;
+mod partition_check;
 mod raw_image;
 mod repository_sbom;
 mod signed_package;
 mod target_files;
+mod uncompressed_payload;
 mod unfree_files;
+mod written_bytes;
 
 use std::process::ExitCode;
 

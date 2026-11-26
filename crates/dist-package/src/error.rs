@@ -22,6 +22,7 @@ use crate::image_contents::UnfreeCopy;
 use crate::image_file_fault::ImageFileFault;
 use crate::repository_sbom::RepositoryListError;
 use crate::signed_package::SignedPackageError;
+use crate::uncompressed_payload::UncompressedPayloadError;
 use crate::unfree_files::UnfreeFilesError;
 
 #[derive(Debug)]
@@ -151,6 +152,10 @@ pub(crate) enum CommandError {
         path: PathBuf,
         source: SignedPackageError,
     },
+    UncompressedPayload {
+        path: PathBuf,
+        source: UncompressedPayloadError,
+    },
     Repositories(RepositoryListError),
     Sbom(SbomError),
     SparseImage {
@@ -224,6 +229,7 @@ impl CommandError {
             Self::Repositories(source) => source.next_step(),
             Self::Sbom(source) => source.next_step(),
             Self::SignedPackage { source, .. } => source.next_step(),
+            Self::UncompressedPayload { source, .. } => source.next_step(),
             Self::SparseImage { .. }
             | Self::ReadImage { .. }
             | Self::Walk { .. }
@@ -257,6 +263,9 @@ impl fmt::Display for CommandError {
             Self::BuildFile { file, fault } => write!(f, "in {file} of the build, {fault}"),
             Self::UnfreeFiles { path, source } => write!(f, "{}: {source}", path.display()),
             Self::SignedPackage { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::UncompressedPayload { path, source } => {
+                write!(f, "{}: {source}", path.display())
+            }
             Self::Repositories(source) => source.fmt(f),
             Self::Sbom(source) => write!(f, "{}: {source}", ReleaseFile::Sbom.name()),
             Self::SparseImage { path, source } => {
@@ -313,6 +322,7 @@ impl Error for CommandError {
             Self::Read { source, .. } | Self::Write { source, .. } => Some(source),
             Self::UnfreeFiles { source, .. } => Some(source),
             Self::SignedPackage { source, .. } => Some(source),
+            Self::UncompressedPayload { source, .. } => Some(source),
             Self::Repositories(source) => Some(source),
             Self::Sbom(source) => Some(source),
             Self::SparseImage { source, .. } => Some(source),

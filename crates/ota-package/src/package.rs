@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use byte_io::to_len;
-use release::{Package, PackageFacts};
+use release::{ChunkOperation, Package, PackageFacts, PartitionName};
 use sha256::{RunningDigest, Sha256Digest};
 use zlib_deflate::{Level, deflate};
 
@@ -16,7 +17,7 @@ use crate::names::{
 };
 use crate::payload::{ListedChunk, Payload, PayloadChunk, PayloadImageSource, PayloadOperations};
 use crate::properties::PayloadProperties;
-use crate::worker_pool::map_in_order_on_workers;
+use crate::worker_pool::{available_workers, map_in_order_on_workers};
 use crate::zip::{END_RECORD, Entry, Method, central_directory};
 
 pub(crate) const FOOTER_LEN: usize = 6;
@@ -47,17 +48,17 @@ impl<'a> OtaPackage<'a> {
         operations: &PayloadOperations<'_>,
     ) -> Result<Self, PackageError> {
         let facts = &package.facts;
-        let payload = Payload::new(
+        let framing = Payload::framing_for(
             facts,
             operations,
-            package.signatures.payload.as_bytes().len(),
+            package.signatures.metadata.as_bytes(),
+            package.signatures.payload.as_bytes(),
         )?;
-        let framing = payload.framing(&package.signatures)?;
         let comment = signature_comment(package.signatures.whole_file.as_bytes())?;
         let properties = PayloadProperties {
             payload_len: framing.size,
-            metadata_digest: Sha256Digest::of(payload.metadata()),
-            metadata_len: to_len(payload.metadata().len()),
+            metadata_digest: Sha256Digest::of(framing.header_and_manifest()),
+            metadata_len: to_len(framing.header_and_manifest().len()),
         };
         let copied = copied_entries(facts);
         let certificate = facts.ota_certificate.as_str().as_bytes();
@@ -135,15 +136,19 @@ impl<'a> OtaPackage<'a> {
         &self.head
     }
 
-    /// Adds the operation data `data` of `chunk` to the payload digest.
+    /// Adds the operation data `data` for `chunk` to the payload.
     ///
     /// # Errors
     ///
-    /// Fails when `data` has another length or SHA-256 than the operation that `chunk` lists.
+    /// Fails when `data` has another length or SHA-256 than the operation listed by `chunk`.
     pub fn take_data(&mut self, chunk: ListedChunk<'_>, data: &[u8]) -> Result<(), PackageError> {
         chunk.check(data)?;
-        self.payload_digest.update(data);
+        self.take_checked_data(data);
         Ok(())
+    }
+
+    fn take_checked_data(&mut self, data: &[u8]) {
+        self.payload_digest.update(data);
     }
 
     #[must_use]
@@ -177,8 +182,8 @@ impl<'a> OtaPackage<'a> {
     }
 }
 
-/// Writes the OTA package to `out` in order, with the operation data that `workers` threads build
-/// from `images`.
+/// Writes the OTA package to `out` in order. Worker threads build the operation data from
+/// `images`.
 ///
 /// # Errors
 ///
@@ -189,34 +194,55 @@ impl<'a> OtaPackage<'a> {
 pub fn write_on_threads(
     package: &Package,
     images: Vec<PayloadImageSource>,
-    workers: usize,
     mut out: impl FnMut(&[u8]),
 ) -> Result<(), PackageError> {
+    let ota_package = write_framed_on_threads(
+        &package.partitions,
+        images,
+        |operations| OtaPackage::new(package, operations),
+        OtaPackage::head,
+        OtaPackage::take_checked_data,
+        &mut out,
+    )?;
+    out(&ota_package.tail());
+    Ok(())
+}
+
+/// Builds `frame` for the operations made from `images` and writes the bytes `head` gives to
+/// `out`. Worker threads then build and check the operation data from `images`, which goes to
+/// `take_checked` and to `out` in order. Returns `frame`.
+pub(crate) fn write_framed_on_threads<F>(
+    partitions: &BTreeMap<PartitionName, Vec<ChunkOperation>>,
+    images: Vec<PayloadImageSource>,
+    frame: impl FnOnce(&PayloadOperations<'_>) -> Result<F, PackageError>,
+    head: impl for<'f> Fn(&'f F) -> &'f [u8],
+    mut take_checked: impl FnMut(&mut F, &[u8]),
+    mut out: impl FnMut(&[u8]),
+) -> Result<F, PackageError> {
     let (images, sources): (Vec<_>, Vec<_>) = images
         .into_iter()
         .map(|PayloadImageSource { image, source }| (image, source))
         .unzip();
-    let operations = PayloadOperations::new(images, &package.partitions)?;
+    let operations = PayloadOperations::new(images, partitions)?;
     let chunks = operations
         .partitions()
         .zip(&sources)
         .map(|(partition, source)| partition.chunks(source.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut ota_package = OtaPackage::new(package, &operations)?;
-    out(ota_package.head());
+    let mut frame = frame(&operations)?;
+    out(head(&frame));
     map_in_order_on_workers(
-        workers,
+        available_workers(),
         chunks.into_iter().flatten(),
-        PayloadChunk::into_operation_data,
+        PayloadChunk::into_checked_operation_data,
         |operation_data| {
-            let (chunk, data) = operation_data?;
-            ota_package.take_data(chunk, &data)?;
+            let data = operation_data?;
+            take_checked(&mut frame, &data);
             out(&data);
             Ok(())
         },
     )?;
-    out(&ota_package.tail());
-    Ok(())
+    Ok(frame)
 }
 
 #[must_use]

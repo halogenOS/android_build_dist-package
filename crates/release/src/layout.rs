@@ -15,6 +15,7 @@ pub enum ReleaseFile<'a> {
     Image(&'a PartitionName),
     SuperEmpty,
     Delta(&'a Sha256Digest),
+    PayloadMetadata,
 }
 
 impl ReleaseFile<'_> {
@@ -27,6 +28,7 @@ impl ReleaseFile<'_> {
             Self::Image(partition) => format!("{partition}.img"),
             Self::SuperEmpty => "super_empty.img".to_owned(),
             Self::Delta(sha256) => format!("delta-{sha256}.json"),
+            Self::PayloadMetadata => "payload_metadata.bin".to_owned(),
         }
     }
 

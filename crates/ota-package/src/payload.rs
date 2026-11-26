@@ -7,8 +7,7 @@ use std::rc::Rc;
 use byte_io::{ByteSource, clamp_len, to_len, u64_from_u32};
 use prost::Message;
 use release::{
-    ChunkOperation, ChunkOperationKind, PackageFacts, PackageSignatures, PartitionName,
-    Postinstall, SuperPartition,
+    ChunkOperation, ChunkOperationKind, PackageFacts, PartitionName, Postinstall, SuperPartition,
 };
 use sha256::Sha256Digest;
 use update_metadata::signatures::Signature;
@@ -176,13 +175,8 @@ pub struct PayloadChunk<'a> {
     pub bytes: Vec<u8>,
 }
 
-impl<'a> PayloadChunk<'a> {
-    /// The listed chunk and the operation data for its bytes.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the bytes of the chunk cannot be compressed.
-    pub fn into_operation_data(self) -> Result<(ListedChunk<'a>, Vec<u8>), PackageError> {
+impl PayloadChunk<'_> {
+    pub(crate) fn into_checked_operation_data(self) -> Result<Vec<u8>, PackageError> {
         let data = operation_data(self.listed.kind(), self.bytes).map_err(|source| {
             PackageError::Compress {
                 partition: self.listed.partition.clone(),
@@ -190,7 +184,8 @@ impl<'a> PayloadChunk<'a> {
                 source,
             }
         })?;
-        Ok((self.listed, data))
+        self.listed.check(&data)?;
+        Ok(data)
     }
 }
 
@@ -206,14 +201,44 @@ pub(crate) struct Payload {
     signature_len: u32,
 }
 
-pub(crate) struct PayloadFraming {
+pub struct PayloadFraming {
     pub(crate) head: Vec<u8>,
     pub(crate) tail: Vec<u8>,
     pub(crate) size: u64,
+    metadata_len: usize,
+}
+
+impl PayloadFraming {
+    /// The payload header, the manifest and the metadata signature: the bytes before the
+    /// operation data.
+    #[must_use]
+    pub fn head(&self) -> &[u8] {
+        &self.head
+    }
+
+    #[must_use]
+    pub fn header_and_manifest(&self) -> &[u8] {
+        &self.head[..self.metadata_len]
+    }
+
+    #[must_use]
+    pub fn tail(&self) -> &[u8] {
+        &self.tail
+    }
 }
 
 impl Payload {
-    pub(crate) fn new(
+    pub(crate) fn framing_for(
+        facts: &PackageFacts,
+        operations: &PayloadOperations<'_>,
+        metadata_signature: &[u8],
+        payload_signature: &[u8],
+    ) -> Result<PayloadFraming, PackageError> {
+        Self::new(facts, operations, payload_signature.len())?
+            .framing(metadata_signature, payload_signature)
+    }
+
+    fn new(
         facts: &PackageFacts,
         operations: &PayloadOperations<'_>,
         signature_len: usize,
@@ -237,19 +262,12 @@ impl Payload {
         })
     }
 
-    pub(crate) fn metadata(&self) -> &[u8] {
-        &self.metadata
-    }
-
-    pub(crate) fn framing(
+    fn framing(
         &self,
-        signatures: &PackageSignatures,
+        metadata_signature: &[u8],
+        payload_signature: &[u8],
     ) -> Result<PayloadFraming, PackageError> {
-        let (metadata, payload) = (
-            signatures.metadata.as_bytes(),
-            signatures.payload.as_bytes(),
-        );
-        for signature in [metadata, payload] {
+        for signature in [metadata_signature, payload_signature] {
             if u32::try_from(signature.len()) != Ok(self.signature_len) {
                 return Err(PackageError::SignatureLength {
                     expected: self.signature_len,
@@ -259,14 +277,15 @@ impl Payload {
         }
         let head = [
             self.metadata.as_slice(),
-            &signatures_message(metadata, self.signature_len).encode_to_vec(),
+            &signatures_message(metadata_signature, self.signature_len).encode_to_vec(),
         ]
         .concat();
-        let tail = signatures_message(payload, self.signature_len).encode_to_vec();
+        let tail = signatures_message(payload_signature, self.signature_len).encode_to_vec();
         Ok(PayloadFraming {
             size: to_len(head.len()) + self.data_len + to_len(tail.len()),
             head,
             tail,
+            metadata_len: self.metadata.len(),
         })
     }
 }

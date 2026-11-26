@@ -42,6 +42,19 @@ pub enum ReleaseError {
     ImageArchiveWithoutParts {
         index: SourceIndex,
     },
+    UncompressedPayloadMissing {
+        format: FormatVersion,
+    },
+    UncompressedPayloadInOlderFormat {
+        format: FormatVersion,
+    },
+    UncompressedPayloadLayout {
+        metadata_size: u64,
+        metadata_file_size: u64,
+        signatures_len: u64,
+        images_size: Option<u64>,
+        size: u64,
+    },
     TooLarge,
 }
 
@@ -115,6 +128,32 @@ impl fmt::Display for ReleaseError {
                 "source {} of the release is an image archive without parts",
                 index.0
             ),
+            Self::UncompressedPayloadMissing { format } => write!(
+                f,
+                "the document has format {}, which lists the uncompressed payload, but its \
+                 package lists none",
+                format.number()
+            ),
+            Self::UncompressedPayloadInOlderFormat { format } => write!(
+                f,
+                "the package lists an uncompressed payload, but the document has format {}, \
+                 which does not list one",
+                format.number()
+            ),
+            Self::UncompressedPayloadLayout {
+                metadata_size,
+                metadata_file_size,
+                signatures_len,
+                images_size,
+                size,
+            } => write_payload_layout(
+                f,
+                *metadata_size,
+                *metadata_file_size,
+                *signatures_len,
+                *images_size,
+                *size,
+            ),
             Self::TooLarge => {
                 f.write_str("the lengths of the release add up to 2^64 bytes or more")
             }
@@ -148,6 +187,30 @@ impl fmt::Display for OtherSlotUnwritable {
             )
         }
     }
+}
+
+fn write_payload_layout(
+    f: &mut fmt::Formatter<'_>,
+    metadata_size: u64,
+    metadata_file_size: u64,
+    signatures_len: u64,
+    images_size: Option<u64>,
+    size: u64,
+) -> fmt::Result {
+    write!(
+        f,
+        "the uncompressed payload lists a metadata size of {metadata_size} bytes, a metadata file \
+         of {metadata_file_size} bytes, signatures of {signatures_len} bytes and a size of {size} \
+         bytes, and its images "
+    )?;
+    match images_size {
+        Some(images_size) => write!(f, "have {images_size} bytes")?,
+        None => f.write_str("add up to 2^64 bytes or more")?,
+    }
+    f.write_str(
+        ", but the metadata file is the metadata and one signatures message, and the payload is \
+         the metadata file, the image bytes and the signatures",
+    )
 }
 
 fn write_content_fault(
@@ -226,6 +289,9 @@ impl Error for ReleaseError {
             | Self::OtherSlotUnwritable(_)
             | Self::SourceUnused { .. }
             | Self::ImageArchiveWithoutParts { .. }
+            | Self::UncompressedPayloadMissing { .. }
+            | Self::UncompressedPayloadInOlderFormat { .. }
+            | Self::UncompressedPayloadLayout { .. }
             | Self::TooLarge => None,
         }
     }

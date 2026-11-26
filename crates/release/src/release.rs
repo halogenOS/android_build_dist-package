@@ -7,6 +7,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use blob_fixups::Fixup;
+use byte_io::to_len;
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
@@ -15,6 +16,7 @@ use crate::{
     ChangeKind, ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion,
     GitRepository, ImagePath, Origin, OtherSlotUnwritable, Package, PartitionName, ReleaseError,
     ReleaseName, Source, SourceBlob, SourceChange, SourceIndex, SourceUse, StockChange,
+    UncompressedPayload,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -284,6 +286,9 @@ impl Release {
     /// * a payload partition does not have an image;
     /// * the release lists a source that none of its images uses, or an image archive without
     ///   parts;
+    /// * the package lists an uncompressed payload in a format before 4, does not list one in
+    ///   format 4 or later, or lists one whose sizes do not add up to its metadata, the bytes of
+    ///   its images and its signatures;
     /// * a stock file lists its span in a format before 3;
     /// * the total length of the release does not fit a `u64`.
     pub fn new(parts: ReleaseParts) -> Result<Self, ReleaseError> {
@@ -317,6 +322,7 @@ impl Release {
             });
         }
         check_sources(&parts)?;
+        check_uncompressed_payload(&parts)?;
         if total_length(&parts).is_none() {
             return Err(ReleaseError::TooLarge);
         }
@@ -423,6 +429,47 @@ fn check_sources(parts: &ReleaseParts) -> Result<(), ReleaseError> {
     Ok(())
 }
 
+fn check_uncompressed_payload(parts: &ReleaseParts) -> Result<(), ReleaseError> {
+    let format = parts.format;
+    match (
+        &parts.package.uncompressed_payload,
+        format.lists_uncompressed_payload(),
+    ) {
+        (None, true) => Err(ReleaseError::UncompressedPayloadMissing { format }),
+        (Some(_), false) => Err(ReleaseError::UncompressedPayloadInOlderFormat { format }),
+        (Some(payload), true) => check_payload_layout(parts, payload),
+        (None, false) => Ok(()),
+    }
+}
+
+/// The metadata signature and the payload signature have the same length, and every operation
+/// of the payload carries the bytes of its image, so the sizes of the payload add up exactly.
+fn check_payload_layout(
+    parts: &ReleaseParts,
+    payload: &UncompressedPayload,
+) -> Result<(), ReleaseError> {
+    let signatures_len = to_len(payload.signatures.as_bytes().len());
+    let images_size = payload_images(&parts.images, &parts.package.partitions)
+        .map(|(_, image)| image.size())
+        .try_fold(0u64, u64::checked_add);
+    let metadata_file_fits =
+        payload.metadata_size.checked_add(signatures_len) == Some(payload.metadata_file.size);
+    let payload_fits = images_size
+        .and_then(|size| size.checked_add(payload.metadata_file.size))
+        .and_then(|size| size.checked_add(signatures_len))
+        == Some(payload.size);
+    if metadata_file_fits && payload_fits {
+        return Ok(());
+    }
+    Err(ReleaseError::UncompressedPayloadLayout {
+        metadata_size: payload.metadata_size,
+        metadata_file_size: payload.metadata_file.size,
+        signatures_len,
+        images_size,
+        size: payload.size,
+    })
+}
+
 pub fn payload_images<'a, T>(
     images: &'a BTreeMap<PartitionName, T>,
     partitions: &'a BTreeMap<PartitionName, Vec<ChunkOperation>>,
@@ -455,6 +502,13 @@ fn total_length(parts: &ReleaseParts) -> Option<u64> {
         .chain(contents)
         .chain(operation_data)
         .chain([parts.package.size])
+        .chain(
+            parts
+                .package
+                .uncompressed_payload
+                .iter()
+                .map(|payload| payload.metadata_file.size),
+        )
         .try_fold(0u64, u64::checked_add)
 }
 

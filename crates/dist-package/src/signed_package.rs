@@ -4,118 +4,35 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
-use std::io::{self, BufReader, Read};
-use std::num::NonZero;
+use std::io::{self, Read};
 use std::path::Path;
 use std::rc::Rc;
-use std::str::FromStr;
-use std::thread;
 
-use byte_io::{
-    ByteSource, READ_PIECE_LEN, Scratch, SliceSource, SourceBody, SourceCursor, SourceError, to_len,
-};
+use byte_io::{ByteSource, READ_PIECE_LEN, Scratch, SourceBody};
 use failure_text::REPORT_DEFECT;
 use ota_package::{
-    APEX_INFO_ENTRY, AVB_PUBLIC_KEY_ENTRY, CARE_MAP_ENTRY, CERTIFICATE_ENTRY, METADATA_PROTO_ENTRY,
-    PAYLOAD_ENTRY, PartitionStateError, PayloadImage, PayloadImageSource, SignedPayload,
-    SignedReadError, chunk_operations, comment_signature, package_entries, read_partition_builds,
-    write_on_threads,
+    APEX_INFO_ENTRY, AVB_PUBLIC_KEY_ENTRY, CARE_MAP_ENTRY, METADATA_PROTO_ENTRY,
+    PartitionStateError, PayloadImageSource, comment_signature, package_entries,
+    read_partition_builds, write_on_threads,
 };
 use release::{
-    Base64Bytes, ChunkOperation, InvalidText, OtaCertificate, Package, PackageFacts,
-    PackageSignatures, PartitionBuild, PartitionName, Signature,
+    Base64Bytes, OtaCertificate, Package, PackageFacts, PackageSignatures, PartitionBuild,
+    PartitionName, Signature,
 };
-use sha256::{RunningDigest, Sha256Digest};
+use sha256::Sha256Digest;
+use zip::ZipArchive;
 use zip::result::ZipError;
-use zip::{CompressionMethod, ZipArchive};
-use zip_records::LONGEST_END_RECORD_LEN;
 
 use crate::error::CommandError;
 use crate::files::open_file;
+use crate::ota_package_read::{
+    OtaPackageReadError, PackagePayload, open_package_archive, read_certificate,
+    read_signed_payload,
+};
+use crate::partition_check::{SignedPartition, check_partitions};
+use crate::written_bytes::{RewriteFailure, WrittenBytes};
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct PayloadPartition {
-    name: String,
-    size: Option<u64>,
-    sha256: Option<Sha256Digest>,
-}
-
-impl fmt::Display for PayloadPartition {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = &self.name;
-        match (self.size, self.sha256) {
-            (Some(size), Some(sha256)) => {
-                write!(f, "{name} of {size} bytes with the SHA-256 {sha256}")
-            }
-            (Some(size), None) => write!(f, "{name} of {size} bytes without a SHA-256"),
-            (None, Some(sha256)) => write!(f, "{name} without a length, with the SHA-256 {sha256}"),
-            (None, None) => write!(f, "{name} without a length and a SHA-256"),
-        }
-    }
-}
-
-struct SignedPartition {
-    image: PayloadPartition,
-    operations: Vec<ChunkOperation>,
-}
-
-#[derive(Debug)]
-pub(crate) enum PackageDifference {
-    Entries {
-        written: Vec<String>,
-        signed: Vec<String>,
-    },
-    Partitions {
-        written: Vec<String>,
-        signed: Vec<String>,
-    },
-    Partition {
-        written: PayloadPartition,
-        signed: PayloadPartition,
-    },
-    Bytes {
-        written_sha256: Sha256Digest,
-        written_size: u64,
-        signed_sha256: Sha256Digest,
-        signed_size: u64,
-    },
-}
-
-impl fmt::Display for PackageDifference {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Entries { written, signed } => write!(
-                f,
-                "the page writes the zip entries {}, and the signed package has {}",
-                written.join(", "),
-                signed.join(", ")
-            ),
-            Self::Partitions { written, signed } => write!(
-                f,
-                "the payload of the page writes the partitions {}, and the payload of the signed \
-                 package writes {}",
-                written.join(", "),
-                signed.join(", ")
-            ),
-            Self::Partition { written, signed } => write!(
-                f,
-                "the payload of the page writes {written}, and the payload of the signed package \
-                 writes {signed}"
-            ),
-            Self::Bytes {
-                written_sha256,
-                written_size,
-                signed_sha256,
-                signed_size,
-            } => write!(
-                f,
-                "the page writes a package of {written_size} bytes with the SHA-256 \
-                 {written_sha256}, and the signed package has {signed_size} bytes with the \
-                 SHA-256 {signed_sha256}"
-            ),
-        }
-    }
-}
+const LABEL: &str = "the OTA package";
 
 pub(crate) struct SignedPackage {
     pub(crate) certificate: OtaCertificate,
@@ -147,24 +64,15 @@ impl SignedPackage {
             &SourceBody::new(Rc::clone(package)),
             &mut Scratch::new(READ_PIECE_LEN),
         )
-        .map_err(SignedPackageError::Read)?;
-        let input = BufReader::with_capacity(
-            LONGEST_END_RECORD_LEN,
-            SourceCursor::new(Rc::clone(package)),
-        );
-        let mut archive = ZipArchive::new(input).map_err(SignedPackageError::Zip)?;
+        .map_err(OtaPackageReadError::Read)?;
+        let mut archive = open_package_archive(package)?;
         let whole_file_signature =
-            comment_signature(archive.comment()).map_err(SignedPackageError::Signatures)?;
+            comment_signature(archive.comment()).map_err(OtaPackageReadError::Signatures)?;
         let entries = archive
             .file_names_raw()
             .map(|name| String::from_utf8_lossy(name).into_owned())
             .collect();
-        let mut certificate = String::new();
-        let _certificate_len = archive
-            .by_name(CERTIFICATE_ENTRY)
-            .map_err(SignedPackageError::Zip)?
-            .read_to_string(&mut certificate)
-            .map_err(|source| SignedPackageError::Zip(ZipError::Io(source)))?;
+        let certificate = read_certificate(&mut archive)?;
         let mut copied_entry = |name| copied_entry(&mut archive, name);
         let (apex_info, care_map, avb_public_key) = (
             copied_entry(APEX_INFO_ENTRY)?,
@@ -172,56 +80,25 @@ impl SignedPackage {
             copied_entry(AVB_PUBLIC_KEY_ENTRY)?,
         );
         let metadata = copied_entry(METADATA_PROTO_ENTRY)?
-            .ok_or(SignedPackageError::Zip(ZipError::FileNotFound))?;
+            .ok_or(OtaPackageReadError::Zip(ZipError::FileNotFound))?;
         let partition_builds =
             read_partition_builds(metadata.as_bytes()).map_err(SignedPackageError::Metadata)?;
-        let (payload, payload_crc32) = {
-            let entry = archive
-                .by_name_raw(PAYLOAD_ENTRY.as_bytes())
-                .map_err(SignedPackageError::Zip)?;
-            if entry.compression() != CompressionMethod::Stored {
-                return Err(SignedPackageError::PayloadCompressed);
-            }
-            let start = entry.data_start().expect(
-                "opening an entry reads its local header and with it the start of its data",
-            );
-            let payload = SliceSource::new(Rc::clone(package), start, entry.compressed_size())
-                .map_err(SignedPackageError::Read)?;
-            (payload, entry.crc32())
-        };
-        let SignedPayload {
-            manifest,
+        let PackagePayload {
+            crc32,
+            partitions,
             metadata_signature,
             payload_signature,
-        } = SignedPayload::read(&payload).map_err(SignedPackageError::Signatures)?;
-        let partitions = manifest
-            .partitions
-            .into_iter()
-            .map(|update| {
-                let operations =
-                    chunk_operations(&update).map_err(SignedPackageError::Signatures)?;
-                let info = update.new_partition_info.unwrap_or_default();
-                let image = PayloadPartition {
-                    name: update.partition_name,
-                    size: info.size,
-                    sha256: info
-                        .hash
-                        .and_then(|hash| <[u8; 32]>::try_from(hash).ok())
-                        .map(Sha256Digest::from),
-                };
-                Ok(SignedPartition { image, operations })
-            })
-            .collect::<Result<_, _>>()?;
+            ..
+        } = read_signed_payload(&mut archive, package)?;
         Ok(Self {
-            certificate: OtaCertificate::from_str(&certificate)
-                .map_err(SignedPackageError::Certificate)?,
+            certificate,
             apex_info,
             care_map,
             avb_public_key,
             partition_builds,
             entries,
             partitions,
-            payload_crc32,
+            payload_crc32: crc32,
             metadata_signature,
             payload_signature,
             whole_file_signature,
@@ -235,12 +112,19 @@ impl SignedPackage {
         facts: PackageFacts,
         images: Vec<PayloadImageSource>,
     ) -> Result<Package, SignedPackageError> {
-        self.check_layout(&facts, images.iter().map(|listed| &listed.image))?;
-        let partitions = images
-            .iter()
-            .map(|listed| listed.image.partition.clone())
-            .zip(self.partitions.into_iter().map(|signed| signed.operations))
+        let rewrite = |failure| SignedPackageError::Rewrite(Box::new(failure));
+        let entries: Vec<String> = package_entries(&facts)
+            .into_iter()
+            .map(str::to_owned)
             .collect();
+        if entries != self.entries {
+            return Err(SignedPackageError::Entries {
+                written: entries,
+                signed: self.entries,
+            });
+        }
+        let partitions = check_partitions(self.partitions, &images)
+            .map_err(|difference| rewrite(RewriteFailure::Partitions(*difference)))?;
         let package = Package {
             facts,
             partitions,
@@ -252,142 +136,63 @@ impl SignedPackage {
             },
             sha256: self.sha256,
             size: self.size,
+            uncompressed_payload: None,
         };
-        let mut digest = RunningDigest::default();
-        let mut written_size = 0;
-        let mut shown_percent = None;
-        write_on_threads(&package, images, compression_workers(), |bytes| {
-            digest.update(bytes);
-            written_size += to_len(bytes.len());
-            let percent = written_size * 100 / package.size.max(1);
-            if shown_percent != Some(percent) {
-                shown_percent = Some(percent);
-                eprint!("\rWriting the OTA package: {percent}%");
-            }
-        })
-        .map_err(SignedPackageError::Write)?;
-        eprintln!();
-        let written_sha256 = digest.finish();
-        if (written_sha256, written_size) != (package.sha256, package.size) {
-            return Err(SignedPackageError::Differs(Box::new(
-                PackageDifference::Bytes {
-                    written_sha256,
-                    written_size,
-                    signed_sha256: package.sha256,
-                    signed_size: package.size,
-                },
-            )));
-        }
+        let mut written = WrittenBytes::new(LABEL, package.sha256, package.size);
+        write_on_threads(&package, images, |bytes| written.take(bytes)).map_err(|source| {
+            rewrite(RewriteFailure::Write {
+                label: LABEL,
+                source,
+            })
+        })?;
+        written
+            .finish()
+            .map_err(|difference| rewrite(RewriteFailure::Bytes(difference)))?;
         Ok(package)
     }
-}
-
-fn compression_workers() -> usize {
-    thread::available_parallelism().map_or_else(
-        |error| {
-            eprintln!(
-                "The number of CPUs is unknown ({error}). The payload is compressed on one thread."
-            );
-            0
-        },
-        NonZero::get,
-    )
 }
 
 fn copied_entry<R: Read + io::Seek>(
     archive: &mut ZipArchive<R>,
     name: &str,
-) -> Result<Option<Base64Bytes>, SignedPackageError> {
+) -> Result<Option<Base64Bytes>, OtaPackageReadError> {
     let mut entry = match archive.by_name(name) {
         Ok(entry) => entry,
         Err(ZipError::FileNotFound) => return Ok(None),
-        Err(source) => return Err(SignedPackageError::Zip(source)),
+        Err(source) => return Err(OtaPackageReadError::Zip(source)),
     };
     let mut bytes = Vec::new();
     let _len = entry
         .read_to_end(&mut bytes)
-        .map_err(|source| SignedPackageError::Zip(ZipError::Io(source)))?;
+        .map_err(|source| OtaPackageReadError::Zip(ZipError::Io(source)))?;
     Ok(Some(Base64Bytes::new(bytes)))
-}
-
-impl SignedPackage {
-    fn check_layout<'a>(
-        &self,
-        facts: &PackageFacts,
-        images: impl Iterator<Item = &'a PayloadImage>,
-    ) -> Result<(), SignedPackageError> {
-        let differs = |difference| Err(SignedPackageError::Differs(Box::new(difference)));
-        let entries: Vec<String> = package_entries(facts)
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        if entries != self.entries {
-            return differs(PackageDifference::Entries {
-                written: entries,
-                signed: self.entries.clone(),
-            });
-        }
-        let partitions: Vec<PayloadPartition> = images
-            .map(|image| PayloadPartition {
-                name: image.partition.as_str().to_owned(),
-                size: Some(image.size),
-                sha256: Some(image.sha256),
-            })
-            .collect();
-        let written_names: Vec<String> = partitions
-            .iter()
-            .map(|partition| partition.name.clone())
-            .collect();
-        let signed_names: Vec<String> = self
-            .partitions
-            .iter()
-            .map(|partition| partition.image.name.clone())
-            .collect();
-        if written_names != signed_names {
-            return differs(PackageDifference::Partitions {
-                written: written_names,
-                signed: signed_names,
-            });
-        }
-        match partitions
-            .into_iter()
-            .zip(&self.partitions)
-            .find(|(written, signed)| *written != signed.image)
-        {
-            Some((written, signed)) => differs(PackageDifference::Partition {
-                written,
-                signed: signed.image.clone(),
-            }),
-            None => Ok(()),
-        }
-    }
 }
 
 #[derive(Debug)]
 pub(crate) enum SignedPackageError {
-    Read(SourceError),
-    Zip(ZipError),
-    Certificate(InvalidText),
+    Read(OtaPackageReadError),
     Metadata(PartitionStateError),
-    PayloadCompressed,
-    Signatures(SignedReadError),
-    Write(ota_package::PackageError),
-    Differs(Box<PackageDifference>),
+    Entries {
+        written: Vec<String>,
+        signed: Vec<String>,
+    },
+    Rewrite(Box<RewriteFailure>),
+}
+
+impl From<OtaPackageReadError> for SignedPackageError {
+    fn from(source: OtaPackageReadError) -> Self {
+        Self::Read(source)
+    }
 }
 
 impl SignedPackageError {
     pub(crate) fn next_step(&self) -> &'static str {
         match self {
-            Self::Read(_)
-            | Self::Zip(_)
-            | Self::Certificate(_)
-            | Self::Metadata(_)
-            | Self::PayloadCompressed
-            | Self::Signatures(_) => {
+            Self::Read(_) | Self::Metadata(_) => {
                 "Give --ota-package the OTA package signed by the signing run that wrote the \
                  target-files directory, then run the command again."
             }
-            Self::Write(_) | Self::Differs(_) => REPORT_DEFECT,
+            Self::Entries { .. } | Self::Rewrite(_) => REPORT_DEFECT,
         }
     }
 }
@@ -395,18 +200,16 @@ impl SignedPackageError {
 impl fmt::Display for SignedPackageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Read(source) => write!(f, "it cannot be read: {source}"),
-            Self::Zip(source) => write!(f, "it is not an OTA package: {source}"),
-            Self::Certificate(source) => write!(f, "{CERTIFICATE_ENTRY}: {source}"),
+            Self::Read(source) => source.fmt(f),
             Self::Metadata(source) => write!(f, "{METADATA_PROTO_ENTRY}: {source}"),
-            Self::PayloadCompressed => write!(f, "{PAYLOAD_ENTRY} is compressed"),
-            Self::Signatures(source) => source.fmt(f),
-            Self::Write(source) => {
-                write!(f, "the package of the page cannot be written: {source}")
-            }
-            Self::Differs(difference) => {
-                write!(f, "{difference}, so the signatures do not apply")
-            }
+            Self::Entries { written, signed } => write!(
+                f,
+                "the facts of the release give the zip entries {}, and the signed package has {}, \
+                 so the signatures do not apply",
+                written.join(", "),
+                signed.join(", ")
+            ),
+            Self::Rewrite(failure) => failure.fmt(f),
         }
     }
 }
@@ -415,12 +218,9 @@ impl Error for SignedPackageError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Read(source) => Some(source),
-            Self::Zip(source) => Some(source),
-            Self::Certificate(source) => Some(source),
             Self::Metadata(source) => Some(source),
-            Self::Signatures(source) => Some(source),
-            Self::Write(source) => Some(source),
-            Self::PayloadCompressed | Self::Differs(_) => None,
+            Self::Rewrite(failure) => failure.source(),
+            Self::Entries { .. } => None,
         }
     }
 }

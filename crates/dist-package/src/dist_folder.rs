@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use byte_file::sibling_path;
-use byte_io::{Body, ByteSource, CopyError, READ_PIECE_LEN, Scratch, SourceBody, visit_pieces};
+use byte_io::{
+    Body, ByteSource, CopyError, READ_PIECE_LEN, Scratch, SourceBody, to_len, visit_pieces,
+};
 use release::{PartitionName, ReleaseFile, WrittenImage};
 use sha256::{RunningDigest, Sha256Digest};
 use sparse_image::{SparseWriteError, write_sparse_image};
@@ -59,6 +61,17 @@ impl DistFolder {
 
     pub(crate) fn write(&self, file: ReleaseFile<'_>, bytes: &[u8]) -> Result<(), CommandError> {
         write_file(&self.file_path(file), bytes)
+    }
+
+    pub(crate) fn write_payload_metadata(
+        &self,
+        bytes: &[u8],
+    ) -> Result<WrittenImage, CommandError> {
+        self.write(ReleaseFile::PayloadMetadata, bytes)?;
+        Ok(WrittenImage {
+            sha256: Sha256Digest::of(bytes),
+            size: to_len(bytes.len()),
+        })
     }
 
     pub(crate) fn write_image(

@@ -32,6 +32,7 @@ pub use lfs::{LFS_POINTER_START, lfs_pointer};
 pub use package::{
     BuildFacts, BuildTime, BuildTimeError, ChunkOperation, ChunkOperationKind, Package,
     PackageFacts, PackageSignatures, PartitionBuild, Postinstall, SuperGroup, SuperPartition,
+    UncompressedPayload,
 };
 pub use release::{
     BuiltImage, ContentFault, FlashSlot, Image, Release, ReleaseParts, RequiredVariable,

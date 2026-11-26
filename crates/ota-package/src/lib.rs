@@ -10,6 +10,7 @@ mod names;
 mod operation;
 mod package;
 mod payload;
+mod payload_file;
 mod properties;
 mod signed;
 mod worker_pool;
@@ -24,7 +25,8 @@ pub use names::{
 pub use operation::operation_data;
 pub use package::{OtaPackage, package_entries, write_on_threads};
 pub use payload::{
-    ListedChunk, PartitionOperations, PayloadChunk, PayloadImage, PayloadImageSource,
-    PayloadOperations,
+    ListedChunk, PartitionOperations, PayloadChunk, PayloadFraming, PayloadImage,
+    PayloadImageSource, PayloadOperations,
 };
+pub use payload_file::write_payload_on_threads;
 pub use signed::{SignedPayload, SignedReadError, chunk_operations, comment_signature};

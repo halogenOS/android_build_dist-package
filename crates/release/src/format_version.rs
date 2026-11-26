@@ -14,10 +14,11 @@ pub enum FormatVersion {
     V2,
     /// Lists the span of a stock file in the image of its stock partition.
     V3,
+    V4,
 }
 
 impl FormatVersion {
-    pub const LATEST: Self = Self::V3;
+    pub const LATEST: Self = Self::V4;
 
     #[must_use]
     pub fn number(self) -> u32 {
@@ -25,6 +26,15 @@ impl FormatVersion {
             Self::V1 => 1,
             Self::V2 => 2,
             Self::V3 => 3,
+            Self::V4 => 4,
+        }
+    }
+
+    #[must_use]
+    pub fn lists_uncompressed_payload(self) -> bool {
+        match self {
+            Self::V1 | Self::V2 | Self::V3 => false,
+            Self::V4 => true,
         }
     }
 
@@ -33,7 +43,7 @@ impl FormatVersion {
     pub fn lists_stock_spans(self) -> bool {
         match self {
             Self::V1 | Self::V2 => false,
-            Self::V3 => true,
+            Self::V3 | Self::V4 => true,
         }
     }
 }
@@ -42,7 +52,7 @@ impl TryFrom<u32> for FormatVersion {
     type Error = ReleaseError;
 
     fn try_from(number: u32) -> Result<Self, Self::Error> {
-        [Self::V1, Self::V2, Self::V3]
+        [Self::V1, Self::V2, Self::V3, Self::V4]
             .into_iter()
             .find(|version| version.number() == number)
             .ok_or(ReleaseError::UnsupportedFormat { found: number })
@@ -65,7 +75,7 @@ pub(crate) fn read_release_parts(text: &str) -> Result<ReleaseParts, ReleaseErro
     let probe: FormatProbe = serde_json::from_str(text).map_err(ReleaseError::Json)?;
     match FormatVersion::try_from(probe.format)? {
         FormatVersion::V1 => serde_json::from_str::<ReleasePartsV1>(text).map(ReleaseParts::from),
-        FormatVersion::V2 | FormatVersion::V3 => serde_json::from_str(text),
+        FormatVersion::V2 | FormatVersion::V3 | FormatVersion::V4 => serde_json::from_str(text),
     }
     .map_err(ReleaseError::Json)
 }

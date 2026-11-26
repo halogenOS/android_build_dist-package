@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A document of format 1, read and converted to the model of format 2. Format 1 listed git
+//! A document of format 1, read and converted to a release of format 2. Format 1 listed git
 //! repositories as sources and at most one stock firmware apart from them, which every stock file
 //! came from. The conversion lists that firmware after the repositories.
 

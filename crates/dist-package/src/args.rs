@@ -30,6 +30,13 @@ pub(crate) struct DistArgs {
     pub ota_package: PathBuf,
     #[arg(
         long,
+        help = "The OTA package signed by the same signing run with \
+                --disable_replace_compression, whose payload contains the bytes of the images as \
+                they are"
+    )]
+    pub uncompressed_ota_package: PathBuf,
+    #[arg(
+        long,
         help = "`unfree-files.json` of the build, which lists every unfree file with its public \
                 source. Its `tree` paths are read from the current directory, the top of the source \
                 tree"

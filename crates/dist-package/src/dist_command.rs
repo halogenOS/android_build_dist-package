@@ -11,7 +11,7 @@ use fs_read::walk;
 use image_build::{FileToFill, ImageBuildError, build_image, mask_unfree_data};
 use ota_package::{PayloadImage, PayloadImageSource};
 use release::{
-    BuiltImage, FormatVersion, Image, PackageFacts, PartitionName, Release, ReleaseFile,
+    BuiltImage, FormatVersion, Image, Package, PackageFacts, PartitionName, Release, ReleaseFile,
     ReleaseParts, SourceBlob, Step, WrittenImage,
 };
 use sha256::Sha256Digest;
@@ -27,12 +27,14 @@ use crate::raw_image::RawImage;
 use crate::repository_sbom::repository_sbom_json;
 use crate::signed_package::SignedPackage;
 use crate::target_files::TargetFiles;
+use crate::uncompressed_payload::SignedUncompressedPayload;
 use crate::unfree_files::{UnfreeFiles, UnfreeFilesError, UnfreeImage, UnfreeImageOrigin};
 
 pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandError> {
     let target = TargetFiles::read(&args.target_files)?;
     let sbom = repository_sbom_json(&target)?;
     let signed_package = SignedPackage::read(&args.ota_package)?;
+    let uncompressed_payload = SignedUncompressedPayload::read(&args.uncompressed_ota_package)?;
     let mut unfree = UnfreeFiles::read(&args.unfree_files)?;
     let flashed: Vec<&PartitionName> = target
         .install
@@ -61,22 +63,6 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
     )?;
     let install = install_steps(&target, super_empty.as_ref());
 
-    eprintln!("Checking the OTA package against the signed package");
-    let payload = images
-        .iter()
-        .filter(|(partition, _)| target.ab_partitions.contains(*partition))
-        .map(|(partition, released)| {
-            let image = PayloadImage {
-                partition: partition.clone(),
-                size: released.bytes.len(),
-                sha256: released.image.sha256(),
-            };
-            PayloadImageSource {
-                image,
-                source: Rc::clone(&released.bytes),
-            }
-        })
-        .collect();
     let facts = PackageFacts {
         build: target.build.clone(),
         super_partition: target.super_partition().cloned(),
@@ -87,13 +73,24 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
         partition_builds: signed_package.partition_builds.clone(),
         postinstall: target.postinstall.clone(),
     };
-    let package =
-        signed_package
-            .package(facts, payload)
-            .map_err(|source| CommandError::SignedPackage {
-                path: args.ota_package.clone(),
-                source,
-            })?;
+    eprintln!("Checking the OTA package against the signed package");
+    let package = signed_package
+        .package(facts, payload_images(&target, &images))
+        .map_err(|source| CommandError::SignedPackage {
+            path: args.ota_package.clone(),
+            source,
+        })?;
+    let uncompressed_payload = uncompressed_payload
+        .check(&package.facts, payload_images(&target, &images))
+        .map_err(|source| CommandError::UncompressedPayload {
+            path: args.uncompressed_ota_package.clone(),
+            source,
+        })?;
+    let metadata_file = folder.write_payload_metadata(&uncompressed_payload.metadata_file)?;
+    let package = Package {
+        uncompressed_payload: Some(uncompressed_payload.listed(metadata_file)),
+        ..package
+    };
 
     let parts = ReleaseParts {
         format: FormatVersion::LATEST,
@@ -114,6 +111,27 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
     folder.write(ReleaseFile::Manifest, manifest.as_bytes())?;
     folder.write(ReleaseFile::Sbom, sbom.as_bytes())?;
     folder.publish()
+}
+
+fn payload_images(
+    target: &TargetFiles,
+    images: &BTreeMap<PartitionName, ReleasedImage>,
+) -> Vec<PayloadImageSource> {
+    images
+        .iter()
+        .filter(|(partition, _)| target.ab_partitions.contains(*partition))
+        .map(|(partition, released)| {
+            let image = PayloadImage {
+                partition: partition.clone(),
+                size: released.bytes.len(),
+                sha256: released.image.sha256(),
+            };
+            PayloadImageSource {
+                image,
+                source: Rc::clone(&released.bytes),
+            }
+        })
+        .collect()
 }
 
 fn release_images(

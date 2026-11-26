@@ -2,10 +2,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::BTreeMap;
+use std::num::NonZero;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
+
+/// The number of worker threads for writing a payload: one per CPU. When this process cannot
+/// read the number of CPUs, it logs this once and builds the operation data on the calling thread.
+pub(crate) fn available_workers() -> usize {
+    static WORKERS: OnceLock<usize> = OnceLock::new();
+    *WORKERS.get_or_init(|| {
+        thread::available_parallelism().map_or_else(
+            |error| {
+                eprintln!(
+                    "The number of CPUs is unknown ({error}). This tool writes the payload on \
+                     one thread."
+                );
+                0
+            },
+            NonZero::get,
+        )
+    })
+}
 
 pub(crate) fn map_in_order_on_workers<T: Send, R: Send, E>(
     workers: usize,
