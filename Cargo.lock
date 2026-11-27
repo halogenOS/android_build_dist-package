@@ -64,7 +64,6 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "blob-fixups"
 version = "1.0.0"
-source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=026ed00eae4fc1168bd705d40044629a84a417d0#026ed00eae4fc1168bd705d40044629a84a417d0"
 dependencies = [
  "elf-needed",
  "regex-automata",
@@ -92,7 +91,6 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 [[package]]
 name = "byte-delta"
 version = "1.0.0"
-source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=026ed00eae4fc1168bd705d40044629a84a417d0#026ed00eae4fc1168bd705d40044629a84a417d0"
 dependencies = [
  "base64",
  "serde",
@@ -284,7 +282,6 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "elf-needed"
 version = "1.0.0"
-source = "git+https://git.halogenos.org/halogenOS/android_external_xos?rev=026ed00eae4fc1168bd705d40044629a84a417d0#026ed00eae4fc1168bd705d40044629a84a417d0"
 
 [[package]]
 name = "equivalent"

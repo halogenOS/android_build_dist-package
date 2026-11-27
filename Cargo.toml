@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+exclude = ["crates/blob-fixups", "crates/byte-delta", "crates/elf-needed"]
 
 [workspace.package]
 edition = "2024"
@@ -32,8 +33,8 @@ wasm-bindgen = "=0.2.130"
 zip = { version = "=9.2.0", default-features = false, features = ["deflate"] }
 
 apk-signature = { path = "crates/apk-signature" }
-blob-fixups = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "026ed00eae4fc1168bd705d40044629a84a417d0" }
-byte-delta = { git = "https://git.halogenos.org/halogenOS/android_external_xos", rev = "026ed00eae4fc1168bd705d40044629a84a417d0" }
+blob-fixups = { path = "crates/blob-fixups" }
+byte-delta = { path = "crates/byte-delta" }
 app-import = { path = "crates/app-import" }
 byte-file = { path = "crates/byte-file" }
 byte-io = { path = "crates/byte-io" }
