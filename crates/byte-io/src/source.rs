@@ -24,6 +24,24 @@ pub trait ByteSource {
     /// cannot be read.
     fn read_up_to(&self, offset: u64, len: u64) -> Result<Vec<u8>, SourceError>;
 
+    /// Reads the `len` bytes from `offset`.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Self::read_up_to`], and with `SourceError::BodyEndedEarly` when the source
+    /// delivers fewer than `len` bytes.
+    fn read_exactly(&self, offset: u64, len: u64) -> Result<Vec<u8>, SourceError> {
+        let bytes = self.read_up_to(offset, len)?;
+        let delivered = to_len(bytes.len());
+        if delivered < len {
+            return Err(SourceError::BodyEndedEarly {
+                declared: len,
+                delivered,
+            });
+        }
+        Ok(bytes)
+    }
+
     #[must_use]
     fn is_empty(&self) -> bool {
         self.len() == 0

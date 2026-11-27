@@ -9,6 +9,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
+use update_metadata::ReplaceKind;
 
 use crate::{
     Base64Bytes, ImagePath, OtaCertificate, PartitionName, PropertyValue, Signature,
@@ -64,6 +65,26 @@ pub enum ChunkOperationKind {
     Replace,
     ReplaceBz,
     ReplaceXz,
+}
+
+impl From<ReplaceKind> for ChunkOperationKind {
+    fn from(kind: ReplaceKind) -> Self {
+        match kind {
+            ReplaceKind::Replace => Self::Replace,
+            ReplaceKind::ReplaceBz => Self::ReplaceBz,
+            ReplaceKind::ReplaceXz => Self::ReplaceXz,
+        }
+    }
+}
+
+impl From<ChunkOperationKind> for ReplaceKind {
+    fn from(kind: ChunkOperationKind) -> Self {
+        match kind {
+            ChunkOperationKind::Replace => Self::Replace,
+            ChunkOperationKind::ReplaceBz => Self::ReplaceBz,
+            ChunkOperationKind::ReplaceXz => Self::ReplaceXz,
+        }
+    }
 }
 
 impl ChunkOperationKind {

@@ -4,10 +4,17 @@
 #![forbid(unsafe_code)]
 
 mod header;
+mod metadata;
+mod replace_kind;
 
 pub use header::{
     FULL_PAYLOAD_MINOR_VERSION, HeaderError, PAYLOAD_MAGIC, PAYLOAD_MAJOR_VERSION, PayloadHeader,
 };
+pub use metadata::{MetadataReadError, PayloadMetadata};
+pub use replace_kind::ReplaceKind;
+
+/// The name of the zip entry of an OTA package that contains its payload.
+pub const PAYLOAD_ENTRY: &str = "payload.bin";
 
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Extent {

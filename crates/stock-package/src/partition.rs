@@ -8,11 +8,11 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use byte_io::{ByteSource, SourceError, clamp_len, to_len};
-use update_metadata::PartitionUpdate;
 use update_metadata::install_operation::Type;
+use update_metadata::{PartitionUpdate, ReplaceKind};
 
 use crate::PackageError;
-use crate::operation::{Operation, Storage};
+use crate::operation::Operation;
 
 #[derive(Clone, Copy, Debug)]
 struct Run {
@@ -68,9 +68,9 @@ impl PartitionImage {
             last: RefCell::new(None),
         };
         for operation in &update.operations {
-            let storage = Type::try_from(operation.r#type)
+            let kind = Type::try_from(operation.r#type)
                 .ok()
-                .and_then(Storage::of)
+                .and_then(ReplaceKind::of)
                 .ok_or_else(|| PackageError::UnsupportedOperation {
                     partition: partition.clone(),
                     operation: operation.r#type,
@@ -117,7 +117,7 @@ impl PartitionImage {
                     length,
                 })?;
             image.operations.push(Operation {
-                storage,
+                kind,
                 data,
                 sha256: operation.data_sha256_hash.clone().ok_or_else(|| {
                     PackageError::OperationHashMissing {
@@ -212,8 +212,6 @@ impl PartitionImage {
                 }
             }
         };
-        // A run lies within the blocks of its operation. Past the decoded bytes, those blocks are
-        // zeros.
         let from_skip = usize::try_from(skip)
             .ok()
             .and_then(|start| decoded.bytes.get(start..))

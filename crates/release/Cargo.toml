@@ -27,6 +27,7 @@ percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha256.workspace = true
+update-metadata.workspace = true
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
 

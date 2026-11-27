@@ -6,19 +6,14 @@ use std::{fmt, io};
 
 use byte_io::SourceError;
 use fs_read::FsReadError;
-use prost::DecodeError;
 use sha256::Sha256Digest;
-use update_metadata::HeaderError;
+use update_metadata::MetadataReadError;
 use zip::result::ZipError;
 
 #[derive(Debug)]
 pub enum PackageError {
-    Zip(ZipError),
-    PayloadMissing,
-    PayloadCompressed,
-    Read(SourceError),
-    Header(HeaderError),
-    Manifest(DecodeError),
+    Archive(PackageArchiveError),
+    Metadata(MetadataReadError),
     ZeroBlockSize,
     Incremental {
         minor_version: u32,
@@ -70,16 +65,8 @@ pub enum PackageError {
 impl fmt::Display for PackageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Zip(source) => write!(f, "the package is not a zip archive: {source}"),
-            Self::PayloadMissing => {
-                f.write_str("the zip archive of the package does not contain payload.bin")
-            }
-            Self::PayloadCompressed => {
-                f.write_str("the package stores payload.bin compressed, not as it is")
-            }
-            Self::Read(source) => write!(f, "the payload could not be read: {source}"),
-            Self::Header(source) => write!(f, "payload.bin is not a payload: {source}"),
-            Self::Manifest(source) => write!(f, "the manifest of the payload is invalid: {source}"),
+            Self::Archive(source) => source.fmt(f),
+            Self::Metadata(source) => source.fmt(f),
             Self::ZeroBlockSize => f.write_str("the manifest gives a block size of zero"),
             Self::Incremental { minor_version } => write!(
                 f,
@@ -153,14 +140,11 @@ impl fmt::Display for PackageError {
 impl Error for PackageError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Zip(source) => Some(source),
-            Self::Read(source) | Self::FileRead { source, .. } => Some(source),
-            Self::Manifest(source) => Some(source),
-            Self::Header(source) => Some(source),
+            Self::Archive(source) => Some(source),
+            Self::FileRead { source, .. } => Some(source),
+            Self::Metadata(source) => Some(source),
             Self::Filesystem { source, .. } => Some(source),
-            Self::PayloadMissing
-            | Self::PayloadCompressed
-            | Self::ZeroBlockSize
+            Self::ZeroBlockSize
             | Self::Incremental { .. }
             | Self::PartitionMissing { .. }
             | Self::PartitionSizeMissing { .. }
@@ -170,6 +154,39 @@ impl Error for PackageError {
             | Self::DataOutOfRange { .. }
             | Self::FileMissing { .. }
             | Self::FileMismatch { .. } => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum PackageArchiveError {
+    Read(SourceError),
+    Zip(ZipError),
+    PayloadMissing,
+    PayloadCompressed,
+}
+
+impl fmt::Display for PackageArchiveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(source) => write!(f, "the package could not be read: {source}"),
+            Self::Zip(source) => write!(f, "the package is not a zip archive: {source}"),
+            Self::PayloadMissing => {
+                f.write_str("the zip archive of the package does not contain payload.bin")
+            }
+            Self::PayloadCompressed => {
+                f.write_str("the package stores payload.bin compressed, not as it is")
+            }
+        }
+    }
+}
+
+impl Error for PackageArchiveError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Read(source) => Some(source),
+            Self::Zip(source) => Some(source),
+            Self::PayloadMissing | Self::PayloadCompressed => None,
         }
     }
 }

@@ -3,32 +3,23 @@
 
 use std::error::Error;
 use std::fmt;
-use std::io::{BufReader, Read};
+use std::io::Read;
 use std::rc::Rc;
 use std::str::FromStr;
 
-use byte_io::{ByteSource, SliceSource, SourceCursor, SourceError};
-use ota_package::{
-    CERTIFICATE_ENTRY, PAYLOAD_ENTRY, SignedPayload, SignedReadError, chunk_operations,
-};
+use byte_io::{ByteSource, SliceSource, SourceError};
+use ota_package::{CERTIFICATE_ENTRY, SignedPayload, SignedReadError, chunk_operations};
 use release::{InvalidText, OtaCertificate, Signature};
 use sha256::Sha256Digest;
+use stock_package::{PackageArchive, PackageArchiveError, PayloadEntry, find_payload_entry};
 use zip::result::ZipError;
-use zip::{CompressionMethod, ZipArchive};
-use zip_records::LONGEST_END_RECORD_LEN;
 
 use crate::partition_check::{PayloadPartition, SignedPartition};
-
-pub(crate) type PackageArchive = ZipArchive<BufReader<SourceCursor>>;
 
 pub(crate) fn open_package_archive(
     package: &Rc<dyn ByteSource>,
 ) -> Result<PackageArchive, OtaPackageReadError> {
-    let input = BufReader::with_capacity(
-        LONGEST_END_RECORD_LEN,
-        SourceCursor::new(Rc::clone(package)),
-    );
-    ZipArchive::new(input).map_err(OtaPackageReadError::Zip)
+    stock_package::open_package_archive(package).map_err(OtaPackageReadError::Archive)
 }
 
 pub(crate) fn read_certificate(
@@ -57,18 +48,8 @@ pub(crate) fn read_signed_payload(
     archive: &mut PackageArchive,
     package: &Rc<dyn ByteSource>,
 ) -> Result<PackagePayload, OtaPackageReadError> {
-    let entry = archive
-        .by_name_raw(PAYLOAD_ENTRY.as_bytes())
-        .map_err(OtaPackageReadError::Zip)?;
-    if entry.compression() != CompressionMethod::Stored {
-        return Err(OtaPackageReadError::PayloadCompressed);
-    }
-    let start = entry
-        .data_start()
-        .expect("opening an entry reads its local header and with it the start of its data");
-    let bytes = SliceSource::new(Rc::clone(package), start, entry.compressed_size())
-        .map_err(OtaPackageReadError::Read)?;
-    let crc32 = entry.crc32();
+    let PayloadEntry { bytes, crc32 } =
+        find_payload_entry(archive, Rc::clone(package)).map_err(OtaPackageReadError::Archive)?;
     let SignedPayload {
         manifest,
         metadata_signature,
@@ -102,9 +83,9 @@ pub(crate) fn read_signed_payload(
 #[derive(Debug)]
 pub(crate) enum OtaPackageReadError {
     Read(SourceError),
+    Archive(PackageArchiveError),
     Zip(ZipError),
     Certificate(InvalidText),
-    PayloadCompressed,
     Signatures(SignedReadError),
 }
 
@@ -112,9 +93,9 @@ impl fmt::Display for OtaPackageReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Read(source) => write!(f, "it cannot be read: {source}"),
+            Self::Archive(source) => source.fmt(f),
             Self::Zip(source) => write!(f, "it is not an OTA package: {source}"),
             Self::Certificate(source) => write!(f, "{CERTIFICATE_ENTRY}: {source}"),
-            Self::PayloadCompressed => write!(f, "{PAYLOAD_ENTRY} is compressed"),
             Self::Signatures(source) => source.fmt(f),
         }
     }
@@ -124,10 +105,10 @@ impl Error for OtaPackageReadError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Read(source) => Some(source),
+            Self::Archive(source) => Some(source),
             Self::Zip(source) => Some(source),
             Self::Certificate(source) => Some(source),
             Self::Signatures(source) => Some(source),
-            Self::PayloadCompressed => None,
         }
     }
 }

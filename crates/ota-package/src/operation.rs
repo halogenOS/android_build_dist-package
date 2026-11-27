@@ -7,7 +7,6 @@ use bzip2::Compression;
 use bzip2::write::BzEncoder;
 use lzma_sdk_xz::CompressError;
 use release::ChunkOperationKind;
-use update_metadata::install_operation::Type;
 
 /// The data of a chunk operation of `kind` for the image bytes `chunk`.
 ///
@@ -20,23 +19,6 @@ pub fn operation_data(kind: ChunkOperationKind, chunk: Vec<u8>) -> Result<Vec<u8
         ChunkOperationKind::Replace => Ok(chunk),
         ChunkOperationKind::ReplaceBz => Ok(bzip2_level_9(&chunk)),
         ChunkOperationKind::ReplaceXz => lzma_sdk_xz::compress(&chunk),
-    }
-}
-
-pub(crate) fn operation_type(kind: ChunkOperationKind) -> Type {
-    match kind {
-        ChunkOperationKind::Replace => Type::Replace,
-        ChunkOperationKind::ReplaceBz => Type::ReplaceBz,
-        ChunkOperationKind::ReplaceXz => Type::ReplaceXz,
-    }
-}
-
-pub(crate) fn operation_kind(kind: Type) -> Option<ChunkOperationKind> {
-    match kind {
-        Type::Replace => Some(ChunkOperationKind::Replace),
-        Type::ReplaceBz => Some(ChunkOperationKind::ReplaceBz),
-        Type::ReplaceXz => Some(ChunkOperationKind::ReplaceXz),
-        _ => None,
     }
 }
 

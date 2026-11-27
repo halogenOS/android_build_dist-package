@@ -7,6 +7,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+byte-io.workspace = true
 prost.workspace = true
 
 [lints]

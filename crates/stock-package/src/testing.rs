@@ -10,13 +10,11 @@ use prost::Message;
 use sha256::Sha256Digest;
 use update_metadata::install_operation::Type;
 use update_metadata::{
-    DeltaArchiveManifest, Extent, FULL_PAYLOAD_MINOR_VERSION, InstallOperation, PartitionInfo,
-    PartitionUpdate, PayloadHeader,
+    DeltaArchiveManifest, Extent, FULL_PAYLOAD_MINOR_VERSION, InstallOperation, PAYLOAD_ENTRY,
+    PartitionInfo, PartitionUpdate, PayloadHeader,
 };
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
-
-use crate::PAYLOAD_ENTRY;
 
 pub const PARTITION: &str = "system";
 

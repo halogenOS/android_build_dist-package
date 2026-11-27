@@ -4,16 +4,16 @@
 use std::error::Error;
 use std::fmt;
 
-use byte_io::{ByteSource, SourceError, to_len};
+use byte_io::{ByteSource, SourceError};
 use prost::Message;
-use release::{ChunkOperation, Signature};
+use release::{ChunkOperation, ChunkOperationKind, Signature};
 use sha256::Sha256Digest;
 use update_metadata::install_operation::Type;
 use update_metadata::{
-    DeltaArchiveManifest, HeaderError, PartitionUpdate, PayloadHeader, Signatures,
+    DeltaArchiveManifest, MetadataReadError, PartitionUpdate, PayloadMetadata, ReplaceKind,
+    Signatures,
 };
 
-use crate::operation::operation_kind;
 use crate::package::{FOOTER_LEN, FOOTER_MARK};
 
 /// The whole-file signature in the zip comment `comment` of a signed OTA package.
@@ -57,37 +57,21 @@ impl SignedPayload {
     /// manifest declare, when the header, the manifest or a signature message cannot be parsed, or
     /// when a signature message does not have exactly one signature.
     pub fn read(payload: &dyn ByteSource) -> Result<Self, SignedReadError> {
-        let manifest_start = to_len(PayloadHeader::LEN);
-        if payload.len() < manifest_start {
-            return Err(SignedReadError::PayloadShort {
-                start: 0,
-                len: manifest_start,
-            });
-        }
-        let mut header_bytes = [0; PayloadHeader::LEN];
-        payload
-            .read_at(0, &mut header_bytes)
-            .map_err(SignedReadError::Read)?;
-        let header = PayloadHeader::parse(&header_bytes).map_err(SignedReadError::Header)?;
-        let manifest = DeltaArchiveManifest::decode(
-            read_range(payload, manifest_start, header.manifest_len)?.as_slice(),
-        )
-        .map_err(SignedReadError::Manifest)?;
-        let metadata_signature_start = end_of(manifest_start, header.manifest_len)?;
-        let metadata_signature_len = u64::from(header.metadata_signature_len);
-        let data_start = end_of(metadata_signature_start, metadata_signature_len)?;
-        let metadata_signature = only_signature(&read_range(
+        let metadata = PayloadMetadata::read(payload).map_err(SignedReadError::Metadata)?;
+        let metadata_signature = read_signature(
             payload,
-            metadata_signature_start,
-            metadata_signature_len,
-        )?)?;
-        let payload_signature = only_signature(&read_range(
+            metadata.metadata_signature_start,
+            u64::from(metadata.metadata_signature_len),
+        )?;
+        let payload_signature = read_signature(
             payload,
-            end_of(data_start, manifest.signatures_offset())?,
-            manifest.signatures_size(),
-        )?)?;
+            metadata
+                .data_start()
+                .saturating_add(metadata.manifest.signatures_offset()),
+            metadata.manifest.signatures_size(),
+        )?;
         Ok(Self {
-            manifest,
+            manifest: metadata.manifest,
             metadata_signature,
             payload_signature,
         })
@@ -113,7 +97,8 @@ pub fn chunk_operations(update: &PartitionUpdate) -> Result<Vec<ChunkOperation>,
             Ok(ChunkOperation {
                 kind: Type::try_from(operation.r#type)
                     .ok()
-                    .and_then(operation_kind)
+                    .and_then(ReplaceKind::of)
+                    .map(ChunkOperationKind::from)
                     .ok_or_else(not_chunk_operation)?,
                 size: operation.data_length.ok_or_else(not_chunk_operation)?,
                 sha256: operation
@@ -127,8 +112,16 @@ pub fn chunk_operations(update: &PartitionUpdate) -> Result<Vec<ChunkOperation>,
         .collect()
 }
 
-fn only_signature(bytes: &[u8]) -> Result<Signature, SignedReadError> {
-    let message = Signatures::decode(bytes).map_err(SignedReadError::Signatures)?;
+/// The only signature of the signature message of `len` bytes at `start` of `payload`.
+fn read_signature(
+    payload: &dyn ByteSource,
+    start: u64,
+    len: u64,
+) -> Result<Signature, SignedReadError> {
+    let bytes = payload
+        .read_exactly(start, len)
+        .map_err(SignedReadError::Read)?;
+    let message = Signatures::decode(bytes.as_slice()).map_err(SignedReadError::Signatures)?;
     match message.signatures.as_slice() {
         [signature] => signature
             .data
@@ -141,31 +134,12 @@ fn only_signature(bytes: &[u8]) -> Result<Signature, SignedReadError> {
     }
 }
 
-fn read_range(payload: &dyn ByteSource, start: u64, len: u64) -> Result<Vec<u8>, SignedReadError> {
-    let bytes = payload
-        .read_up_to(start, len)
-        .map_err(SignedReadError::Read)?;
-    if to_len(bytes.len()) < len {
-        return Err(SignedReadError::PayloadShort { start, len });
-    }
-    Ok(bytes)
-}
-
-/// The end of the `len` bytes at `start` of the payload.
-fn end_of(start: u64, len: u64) -> Result<u64, SignedReadError> {
-    start
-        .checked_add(len)
-        .ok_or(SignedReadError::PayloadShort { start, len })
-}
-
 #[derive(Debug)]
 pub enum SignedReadError {
     Read(SourceError),
     CommentMalformed { len: usize },
-    Header(HeaderError),
-    Manifest(prost::DecodeError),
+    Metadata(MetadataReadError),
     Signatures(prost::DecodeError),
-    PayloadShort { start: u64, len: u64 },
     SignatureCount { count: usize },
     NotChunkOperation { partition: String, index: usize },
 }
@@ -178,19 +152,10 @@ impl fmt::Display for SignedReadError {
                 f,
                 "its zip comment of {len} bytes is not a signature with the footer of signapk"
             ),
-            Self::Header(source) => {
-                write!(f, "the payload does not have a payload header: {source}")
-            }
-            Self::Manifest(source) => {
-                write!(f, "the manifest of the payload cannot be decoded: {source}")
-            }
+            Self::Metadata(source) => source.fmt(f),
             Self::Signatures(source) => write!(
                 f,
                 "a signature message of the payload cannot be decoded: {source}"
-            ),
-            Self::PayloadShort { start, len } => write!(
-                f,
-                "the payload ends before the {len} bytes at offset {start}"
             ),
             Self::SignatureCount { count } => write!(
                 f,
@@ -209,10 +174,9 @@ impl Error for SignedReadError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Read(source) => Some(source),
-            Self::Header(source) => Some(source),
-            Self::Manifest(source) | Self::Signatures(source) => Some(source),
+            Self::Metadata(source) => Some(source),
+            Self::Signatures(source) => Some(source),
             Self::CommentMalformed { .. }
-            | Self::PayloadShort { .. }
             | Self::SignatureCount { .. }
             | Self::NotChunkOperation { .. } => None,
         }

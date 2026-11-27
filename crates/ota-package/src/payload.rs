@@ -14,10 +14,10 @@ use update_metadata::signatures::Signature;
 use update_metadata::{
     ApexMetadata, DeltaArchiveManifest, DynamicPartitionGroup, DynamicPartitionMetadata, Extent,
     FULL_PAYLOAD_MINOR_VERSION, InstallOperation, PartitionInfo, PartitionUpdate, PayloadHeader,
-    Signatures,
+    ReplaceKind, Signatures,
 };
 
-use crate::operation::{operation_data, operation_type};
+use crate::operation::operation_data;
 use crate::{OperationDataDifference, PackageError};
 
 const BLOCK_SIZE: u32 = 4096;
@@ -353,7 +353,7 @@ fn partition_update(
         .scan(data_offset, |offset, ((start, len), operation)| {
             let len = to_len(len);
             let install = InstallOperation {
-                r#type: operation_type(operation.kind).into(),
+                r#type: ReplaceKind::from(operation.kind).operation_type().into(),
                 data_offset: Some(*offset),
                 data_length: Some(operation.size),
                 dst_extents: vec![Extent {
