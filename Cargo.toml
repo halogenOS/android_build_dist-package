@@ -52,6 +52,7 @@ release = { path = "crates/release" }
 sbom = { path = "crates/sbom" }
 sha256 = { path = "crates/sha256" }
 sparse-image = { path = "crates/sparse-image" }
+stock-package = { path = "crates/stock-package" }
 update-metadata = { path = "crates/update-metadata" }
 zip-records = { path = "crates/zip-records" }
 zlib-deflate = { path = "crates/zlib-deflate" }
