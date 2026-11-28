@@ -17,6 +17,7 @@ clap = { version = "=4.6.7", default-features = false, features = ["std", "deriv
 crc32fast = "=1.5.3"
 ext4-view = { version = "=1.0.0", default-features = false }
 flate2 = { version = "=1.1.10", default-features = false, features = ["zlib-rs"] }
+http = "=1.4.0"
 jiff = { version = "=1.0.2", default-features = false, features = ["std"] }
 lamfold = { version = "=0.1.5", default-features = false }
 lamfold-erofs = { version = "=0.1.3", default-features = false, features = ["std", "lz4"] }
@@ -54,6 +55,7 @@ sbom = { path = "crates/sbom" }
 sha256 = { path = "crates/sha256" }
 sparse-image = { path = "crates/sparse-image" }
 stock-package = { path = "crates/stock-package" }
+transfer-retry = { path = "crates/transfer-retry" }
 update-metadata = { path = "crates/update-metadata" }
 zip-records = { path = "crates/zip-records" }
 zlib-deflate = { path = "crates/zlib-deflate" }
