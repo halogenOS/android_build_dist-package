@@ -13,8 +13,8 @@ use sha256::Sha256Digest;
 use crate::format_version::read_release_parts;
 use crate::{
     ChangeKind, ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion,
-    GitRepository, ImagePath, Origin, Package, PartitionName, ReleaseError, ReleaseName, Source,
-    SourceBlob, SourceChange, SourceIndex, SourceUse, StockChange,
+    GitRepository, ImagePath, Origin, OtherSlotUnwritable, Package, PartitionName, ReleaseError,
+    ReleaseName, Source, SourceBlob, SourceChange, SourceIndex, SourceUse, StockChange,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -221,6 +221,9 @@ pub enum Step {
     Flash {
         partition: PartitionName,
         logical: bool,
+        /// The slot of `partition` written by the step.
+        #[serde(default, skip_serializing_if = "FlashSlot::is_current")]
+        slot: FlashSlot,
     },
     RebootFastboot,
     UpdateSuper {
@@ -232,6 +235,24 @@ pub enum Step {
         partition: PartitionName,
         if_wipe: bool,
     },
+}
+
+/// The slot of an A/B partition written by a flash step.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "snake_case")]
+pub enum FlashSlot {
+    /// The slot from which the phone boots.
+    #[default]
+    Current,
+    /// The slot from which the phone does not boot.
+    Other,
+}
+
+impl FlashSlot {
+    fn is_current(&self) -> bool {
+        *self == Self::Current
+    }
 }
 
 #[cfg(feature = "tsify")]
@@ -257,8 +278,9 @@ impl Release {
     /// * the change of a stock file with fixups does not list the size of the file that they make,
     ///   or the change of a stock file without fixups lists one;
     /// * an install step flashes a partition that does not have an image, flashes a partition as
-    ///   logical when it is not in the super partition or the other way round, or updates the
-    ///   super partition of a package that does not have one;
+    ///   logical when it is not in the super partition or the other way round, flashes the other
+    ///   slot of a logical partition or of a partition not written by the payload of the package,
+    ///   or updates the super partition of a package that does not have one;
     /// * a payload partition does not have an image;
     /// * the release lists a source that none of its images uses, or an image archive without
     ///   parts;
@@ -473,6 +495,16 @@ fn check_step(parts: &ReleaseParts, step: &Step) -> Result<(), ReleaseError> {
             partition: partition.clone(),
             logical: *logical,
         }),
+        Step::Flash {
+            partition,
+            logical,
+            slot: FlashSlot::Other,
+        } if *logical || !parts.is_slotted(partition) => {
+            Err(ReleaseError::OtherSlotUnwritable(OtherSlotUnwritable {
+                partition: partition.clone(),
+                logical: *logical,
+            }))
+        }
         Step::UpdateSuper { .. } if super_partition.is_none() => {
             Err(ReleaseError::UpdateSuperWithoutSuper)
         }

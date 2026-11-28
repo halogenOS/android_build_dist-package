@@ -38,7 +38,7 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
         .install
         .iter()
         .filter_map(|command| match command {
-            InstallCommand::Flash(partition) => Some(partition),
+            InstallCommand::Flash { partition, .. } => Some(partition),
             InstallCommand::RebootFastboot
             | InstallCommand::UpdateSuper
             | InstallCommand::Erase { .. } => None,
@@ -265,9 +265,10 @@ fn install_steps(target: &TargetFiles, super_empty: Option<&SuperEmpty>) -> Vec<
         .install
         .iter()
         .map(|command| match command {
-            InstallCommand::Flash(partition) => Step::Flash {
+            InstallCommand::Flash { partition, slot } => Step::Flash {
                 partition: partition.clone(),
                 logical: target.is_logical(partition),
+                slot: slot.clone(),
             },
             InstallCommand::RebootFastboot => Step::RebootFastboot,
             InstallCommand::UpdateSuper => {

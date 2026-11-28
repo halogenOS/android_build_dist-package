@@ -3,7 +3,7 @@
 
 use std::str::FromStr;
 
-use release::PartitionName;
+use release::{FlashSlot, PartitionName};
 
 use crate::error::BuildFileFault;
 
@@ -11,7 +11,10 @@ const FORMAT_VERSION: &str = "1";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum InstallCommand {
-    Flash(PartitionName),
+    Flash {
+        partition: PartitionName,
+        slot: FlashSlot,
+    },
     RebootFastboot,
     UpdateSuper,
     Erase {
@@ -32,9 +35,14 @@ fn read_line(line: &str) -> Result<Option<InstallCommand>, BuildFileFault> {
     let words: Vec<&str> = line.split_whitespace().collect();
     Ok(Some(match words.as_slice() {
         ["version", FORMAT_VERSION] => return Ok(None),
-        ["flash", name] | ["flash", "--apply-vbmeta", name] => {
-            InstallCommand::Flash(partition(name)?)
-        }
+        ["flash", name] | ["flash", "--apply-vbmeta", name] => InstallCommand::Flash {
+            partition: partition(name)?,
+            slot: FlashSlot::Current,
+        },
+        ["flash", "--slot-other", name] => InstallCommand::Flash {
+            partition: partition(name)?,
+            slot: FlashSlot::Other,
+        },
         ["reboot", "fastboot"] => InstallCommand::RebootFastboot,
         ["update-super"] => InstallCommand::UpdateSuper,
         ["erase", name] => InstallCommand::Erase {

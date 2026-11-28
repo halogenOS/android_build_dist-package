@@ -24,7 +24,7 @@ pub use content::{
     SourceChange, SourceIndex, StockChange,
 };
 pub use delta::{Delta, Edit};
-pub use error::ReleaseError;
+pub use error::{OtherSlotUnwritable, ReleaseError};
 pub use format_version::FormatVersion;
 pub use git_commit::GitCommit;
 pub use layout::ReleaseFile;
@@ -34,8 +34,8 @@ pub use package::{
     PackageFacts, PackageSignatures, PartitionBuild, Postinstall, SuperGroup, SuperPartition,
 };
 pub use release::{
-    BuiltImage, ContentFault, Image, Release, ReleaseParts, RequiredVariable, Requirement,
-    SourceFault, Step, UnknownVariable, WrittenImage, payload_images,
+    BuiltImage, ContentFault, FlashSlot, Image, Release, ReleaseParts, RequiredVariable,
+    Requirement, SourceFault, Step, UnknownVariable, WrittenImage, payload_images,
 };
 pub use source::{GitRepository, Source, SourceUse};
 pub use stock::StockPackage;

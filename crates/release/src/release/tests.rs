@@ -7,7 +7,10 @@ use blob_fixups::TextLine;
 use serde_json::json;
 
 use super::*;
-use crate::{ApkSignature, Base64Bytes, DeltaPiece, DeltaPieces, RepositoryPath, Signature};
+use crate::{
+    ApkSignature, Base64Bytes, DeltaPiece, DeltaPieces, RepositoryPath, Signature, SuperGroup,
+    SuperGroupName, SuperPartition,
+};
 
 const STOCK_SIZE: u64 = 100;
 const BLOB_SIZE: u64 = 100;
@@ -142,8 +145,8 @@ fn git_repository() -> serde_json::Value {
     })
 }
 
-fn release_with(source: &serde_json::Value, content: &Content) -> Result<Release, ReleaseError> {
-    let parts = serde_json::from_value(json!({
+fn parts_with(source: &serde_json::Value, content: &Content) -> ReleaseParts {
+    serde_json::from_value(json!({
         "format": 2,
         "device": "device",
         "build": "build",
@@ -176,8 +179,11 @@ fn release_with(source: &serde_json::Value, content: &Content) -> Result<Release
             "size": 1,
         },
     }))
-    .unwrap();
-    Release::new(parts)
+    .unwrap()
+}
+
+fn release_with(source: &serde_json::Value, content: &Content) -> Result<Release, ReleaseError> {
+    Release::new(parts_with(source, content))
 }
 
 #[test]
@@ -363,4 +369,78 @@ fn a_stock_change_without_fixups_that_lists_a_size_after_fixups_is_refused() {
         ),
         "{refused:?}"
     );
+}
+
+fn vendor() -> PartitionName {
+    PartitionName::from_str("vendor").unwrap()
+}
+
+fn flashing_the_other_slot_of_vendor(logical: bool) -> ReleaseParts {
+    let mut parts = parts_with(&ota_package(), &stock_apk_cut_at(STOCK_SIZE, None));
+    parts.install = vec![Step::Flash {
+        partition: vendor(),
+        logical,
+        slot: FlashSlot::Other,
+    }];
+    parts
+}
+
+#[test]
+fn flashing_the_other_slot_of_a_payload_partition_is_accepted() {
+    let mut parts = flashing_the_other_slot_of_vendor(false);
+    let _: Option<_> = parts.package.partitions.insert(vendor(), Vec::new());
+    let accepted = Release::new(parts);
+    assert!(accepted.is_ok(), "{accepted:?}");
+}
+
+#[test]
+fn flashing_the_other_slot_of_a_partition_outside_the_payload_is_refused() {
+    let refused = Release::new(flashing_the_other_slot_of_vendor(false)).err();
+    assert!(
+        matches!(
+            refused,
+            Some(ReleaseError::OtherSlotUnwritable(OtherSlotUnwritable {
+                logical: false,
+                ..
+            }))
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn flashing_the_other_slot_of_a_logical_partition_is_refused() {
+    let mut parts = flashing_the_other_slot_of_vendor(true);
+    let _: Option<_> = parts.package.partitions.insert(vendor(), Vec::new());
+    parts.package.facts.super_partition = Some(SuperPartition {
+        groups: vec![SuperGroup {
+            name: SuperGroupName::from_str("main").unwrap(),
+            size: 4096,
+            partitions: vec![vendor()],
+        }],
+        snapshots: false,
+    });
+    let refused = Release::new(parts).err();
+    assert!(
+        matches!(
+            refused,
+            Some(ReleaseError::OtherSlotUnwritable(OtherSlotUnwritable {
+                logical: true,
+                ..
+            }))
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_flash_of_the_current_slot_is_written_without_a_slot() {
+    let step = Step::Flash {
+        partition: vendor(),
+        logical: false,
+        slot: FlashSlot::Current,
+    };
+    let written = json!({"step": "flash", "partition": "vendor", "logical": false});
+    assert_eq!(serde_json::to_value(&step).unwrap(), written);
+    assert_eq!(serde_json::from_value::<Step>(written).unwrap(), step);
 }

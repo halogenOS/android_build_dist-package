@@ -34,6 +34,8 @@ pub enum ReleaseError {
         partition: PartitionName,
         logical: bool,
     },
+    /// A step flashes the other slot of a partition without being able to write it.
+    OtherSlotUnwritable(OtherSlotUnwritable),
     SourceUnused {
         index: SourceIndex,
     },
@@ -101,6 +103,7 @@ impl fmt::Display for ReleaseError {
                 "the install flashes {partition} as a physical partition, but a group of the \
                  super partition has it"
             ),
+            Self::OtherSlotUnwritable(fault) => fault.fmt(f),
             Self::SourceUnused { index } => write!(
                 f,
                 "the release lists source {}, but no image and no file of its images is fetched \
@@ -115,6 +118,34 @@ impl fmt::Display for ReleaseError {
             Self::TooLarge => {
                 f.write_str("the lengths of the release add up to 2^64 bytes or more")
             }
+        }
+    }
+}
+
+/// A step that flashes the other slot of `partition`, which is logical or not written by the
+/// payload of the package.
+#[derive(Debug)]
+pub struct OtherSlotUnwritable {
+    /// The partition whose other slot the step flashes.
+    pub partition: PartitionName,
+    /// Whether the step flashes `partition` as a logical partition.
+    pub logical: bool,
+}
+
+impl fmt::Display for OtherSlotUnwritable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let partition = &self.partition;
+        if self.logical {
+            write!(
+                f,
+                "the install flashes the other slot of {partition}, but it is a logical partition"
+            )
+        } else {
+            write!(
+                f,
+                "the install flashes the other slot of {partition}, but the payload of the package \
+                 does not write it"
+            )
         }
     }
 }
@@ -192,6 +223,7 @@ impl Error for ReleaseError {
             | Self::PayloadImageMissing { .. }
             | Self::UpdateSuperWithoutSuper
             | Self::LogicalMismatch { .. }
+            | Self::OtherSlotUnwritable(_)
             | Self::SourceUnused { .. }
             | Self::ImageArchiveWithoutParts { .. }
             | Self::TooLarge => None,
