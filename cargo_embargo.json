@@ -1,0 +1,6 @@
+{
+  "workspace": true,
+  "workspace_excludes": ["apk-signature", "dist-package", "lzma-sdk-xz", "ota-package", "sbom"],
+  "run_cargo": false,
+  "tests": false
+}

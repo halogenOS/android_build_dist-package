@@ -10,9 +10,9 @@ license = "GPL-3.0-only"
 
 [workspace.dependencies]
 elf-needed = { path = "../elf-needed" }
-regex-automata = "=0.4.19"
-regex-syntax = "=0.8.12"
-serde = { version = "=1.0.229", features = ["derive"] }
+regex-automata = "=0.4.14"
+regex-syntax = "=0.8.10"
+serde = { version = "=1.0.228", features = ["derive"] }
 tsify = { version = "=0.5.8", default-features = false, features = ["js"] }
 wasm-bindgen = "=0.2.130"
 

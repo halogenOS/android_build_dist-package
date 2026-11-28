@@ -1,0 +1,9 @@
+{
+  "package": {
+    "elf-needed": {
+      "license_text": ["LICENSE", "LICENSE-APACHE-2.0.txt"]
+    }
+  },
+  "run_cargo": false,
+  "tests": false
+}
