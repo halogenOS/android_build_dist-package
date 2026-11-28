@@ -5,12 +5,12 @@ use std::io::{self, Write};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use byte_file::PartialFile;
+use byte_file::{PartialFile, remove_if_present};
 
 fn target(name: &str) -> PathBuf {
     let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("partial-file-{name}"));
-    remove_if_present(&target);
-    remove_if_present(&partial_of(&target));
+    remove_if_present(&target).unwrap();
+    remove_if_present(&partial_of(&target)).unwrap();
     target
 }
 
@@ -18,14 +18,6 @@ fn partial_of(target: &Path) -> PathBuf {
     let mut name = target.file_name().unwrap().to_owned();
     name.push(".partial");
     target.with_file_name(name)
-}
-
-fn remove_if_present(path: &Path) {
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => panic!("{}: {error}", path.display()),
-    }
 }
 
 #[test]

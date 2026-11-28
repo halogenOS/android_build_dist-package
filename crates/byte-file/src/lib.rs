@@ -4,13 +4,15 @@
 
 mod file_body;
 mod partial_file;
+mod partial_path;
 mod path_source;
-mod sibling_path;
+mod removal;
 
 pub use file_body::FileBody;
-pub use partial_file::PartialFile;
+pub use partial_file::{FileAccess, PartialFile, StoredPrefix};
+pub use partial_path::partial_path;
 pub use path_source::PathSource;
-pub use sibling_path::sibling_path;
+pub use removal::{remove_folder_if_present, remove_if_present};
 
 use std::fs::File;
 use std::io::{self, Read};

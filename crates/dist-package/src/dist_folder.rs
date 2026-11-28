@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use std::rc::Rc;
 
-use byte_file::sibling_path;
+use byte_file::{partial_path, remove_folder_if_present};
 use byte_io::{
     Body, ByteSource, CopyError, READ_PIECE_LEN, Scratch, SourceBody, to_len, visit_pieces,
 };
@@ -19,8 +19,6 @@ use crate::error::CommandError;
 use crate::files::{create_file, open_file, write_file};
 use crate::raw_image::RawImage;
 
-const PARTIAL_SUFFIX: &str = ".partial";
-
 pub(crate) struct DistFolder {
     folder: PathBuf,
     target: PathBuf,
@@ -28,13 +26,12 @@ pub(crate) struct DistFolder {
 
 impl DistFolder {
     pub(crate) fn create(target: &Path) -> Result<Self, CommandError> {
-        let folder =
-            sibling_path(target, PARTIAL_SUFFIX).map_err(|source| CommandError::Write {
-                path: target.to_owned(),
-                source,
-            })?;
+        let folder = partial_path(target).map_err(|source| CommandError::Write {
+            path: target.to_owned(),
+            source,
+        })?;
         let make_empty = || {
-            remove_if_present(&folder)?;
+            remove_folder_if_present(&folder)?;
             fs::create_dir_all(&folder)
         };
         make_empty().map_err(|source| CommandError::Write {
@@ -49,7 +46,7 @@ impl DistFolder {
 
     pub(crate) fn publish(self) -> Result<PathBuf, CommandError> {
         let replace = || {
-            remove_if_present(&self.target)?;
+            remove_folder_if_present(&self.target)?;
             fs::rename(&self.folder, &self.target)
         };
         replace().map_err(|source| CommandError::Write {
@@ -142,13 +139,6 @@ impl DistFolder {
 
 impl Drop for DistFolder {
     fn drop(&mut self) {
-        let _left_for_next_run: io::Result<()> = remove_if_present(&self.folder);
-    }
-}
-
-fn remove_if_present(path: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        removed => removed,
+        let _left_for_next_run: io::Result<()> = remove_folder_if_present(&self.folder);
     }
 }

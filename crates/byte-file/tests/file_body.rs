@@ -1,22 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::fs::{self, File};
-use std::io;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use byte_file::FileBody;
+use byte_file::{FileBody, remove_folder_if_present};
 use byte_io::{Body, SourceError, read_all};
 
 const DIGITS: &[u8] = b"0123456789";
 
 fn work_dir(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("file-body-{name}"));
-    match fs::remove_dir_all(&dir) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => panic!("{}: {error}", dir.display()),
-    }
+    remove_folder_if_present(&dir).unwrap();
     fs::create_dir_all(&dir).unwrap();
     dir
 }

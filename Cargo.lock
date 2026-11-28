@@ -110,6 +110,7 @@ name = "byte-file"
 version = "0.1.0"
 dependencies = [
  "byte-io",
+ "sha256",
 ]
 
 [[package]]
