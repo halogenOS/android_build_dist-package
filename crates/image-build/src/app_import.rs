@@ -11,10 +11,14 @@ use release::ApkSignature;
 
 use crate::signed::{SignatureError, signed_apk_tail};
 
+/// Why the signed APK of an app import cannot be made.
 #[derive(Debug)]
 pub enum AppImportApkError {
+    /// The APK of the source cannot be read.
     Read(SourceError),
+    /// The entries written by signapk for the APK cannot be made.
     Copy(AppImportError),
+    /// The signature cannot be added to the APK.
     Signature(SignatureError),
 }
 

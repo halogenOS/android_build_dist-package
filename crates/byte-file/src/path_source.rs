@@ -9,6 +9,7 @@ use byte_io::{ByteSource, SourceError, to_len};
 
 use crate::FileSource;
 
+/// A file read at any offset, opened again for each read, so that no file is open between reads.
 pub struct PathSource {
     path: PathBuf,
     len: u64,

@@ -4,8 +4,10 @@
 use byte_io::to_len;
 use sha256::Sha256Digest;
 
+/// The first line of a Git LFS pointer file, as the Git LFS specification v1 writes it.
 pub const LFS_POINTER_START: &str = "version https://git-lfs.github.com/spec/v1\n";
 
+/// The Git LFS pointer file of a file of `size` bytes with the SHA-256 `sha256`.
 #[must_use]
 pub fn lfs_pointer(sha256: Sha256Digest, size: u64) -> String {
     format!("{LFS_POINTER_START}oid sha256:{sha256}\nsize {size}\n")
@@ -14,7 +16,9 @@ pub fn lfs_pointer(sha256: Sha256Digest, size: u64) -> String {
 /// The size and SHA-256 of all bytes of a file.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FileFacts {
+    /// The number of bytes of the file.
     pub size: u64,
+    /// The SHA-256 of the file.
     pub sha256: Sha256Digest,
 }
 
@@ -38,10 +42,13 @@ pub enum RawFetch {
     ListedFile,
     /// The Git LFS pointer of the listed file, so its bytes are at the LFS address.
     LfsPointer,
+    /// Bytes that are neither the file nor its pointer.
     OtherBytes,
 }
 
 impl RawFetch {
+    /// What a fetch that received bytes of the facts `found` received, for a file listed with the
+    /// facts `listed`.
     #[must_use]
     pub fn judge(listed: FileFacts, found: FileFacts) -> Self {
         if found == listed {
@@ -66,12 +73,15 @@ pub enum ContinuedTransfer {
 /// What a fetch that continued the stored bytes of a file has to do next.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResumedFetch {
+    /// The stored and the continued bytes are the listed file.
     Complete,
     /// The host cannot continue the stored bytes, so the fetch starts again from byte 0.
     FetchFromStart,
 }
 
 impl ResumedFetch {
+    /// What to do after `transfer` continued the stored bytes of a file listed with the facts
+    /// `listed`.
     #[must_use]
     pub fn judge(listed: FileFacts, transfer: ContinuedTransfer) -> Self {
         match transfer {

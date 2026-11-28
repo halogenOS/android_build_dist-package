@@ -56,7 +56,7 @@ pub struct ResetSearch {
     /// The positions from which the walk over the chunk headers ends at the
     /// end of the block, each with the bytes decoded from the chunks from there
     /// on, in ascending order. Only the positions up to one chunk
-    /// span after `read_from` are kept, since no chunk before the span
+    /// span after `read_from` are stored, since no chunk before the span
     /// extends into it.
     walks_to_end: VecDeque<(u64, u64)>,
 }
@@ -203,6 +203,7 @@ impl Default for PieceLen {
 }
 
 impl PieceLen {
+    /// The length in bytes.
     #[must_use]
     pub fn get(self) -> u64 {
         self.0

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The reading of a compressed EROFS file of many physical clusters.
+
 use std::rc::Rc;
 
 use byte_io::{Body, to_len};

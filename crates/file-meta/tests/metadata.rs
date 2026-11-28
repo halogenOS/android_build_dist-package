@@ -1,3 +1,5 @@
+//! The reading and writing of the metadata of a file and of its extended attributes.
+
 use file_meta::{
     Capability, CapabilitySet, Metadata, MetadataError, Mode, NulPolicy, SelinuxLabel, Xattr,
 };

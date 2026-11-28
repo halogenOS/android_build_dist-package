@@ -10,6 +10,8 @@ use sha256::RunningDigest;
 use crate::partial_path::partial_path;
 use crate::removal::remove_if_present;
 
+/// A file written under its partial path, which [`Self::commit`] moves to its target once it is
+/// complete.
 #[derive(Debug)]
 pub struct PartialFile {
     target: PathBuf,
@@ -109,7 +111,7 @@ impl PartialFile {
     ///
     /// # Errors
     ///
-    /// Fails when the bytes cannot be written. The partial file then stays with the bytes that
+    /// Fails when the bytes cannot be written. The partial file then contains the bytes that
     /// were written to it.
     pub fn keep(mut self) -> io::Result<()> {
         self.finished = true;
@@ -148,7 +150,9 @@ pub struct FileAccess {
 /// continued by the bytes appended next.
 #[derive(Clone)]
 pub struct StoredPrefix {
+    /// The number of bytes in the file.
     pub len: u64,
+    /// The SHA-256 of the bytes in the file, open for the bytes appended next.
     pub digest: RunningDigest,
 }
 

@@ -1,3 +1,6 @@
+//! The files of an erofs or ext4 partition image: their paths, bytes and metadata, and where the
+//! image stores the bytes of each file.
+
 #![forbid(unsafe_code)]
 
 mod erofs;
@@ -12,6 +15,7 @@ mod inode_number;
 mod reader;
 mod stored;
 mod structure;
+/// Builders of small erofs and ext4 images and readers of walked entries, for tests.
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -33,10 +37,20 @@ use crate::ext4::{Ext4FilePlace, Ext4Files, LOST_AND_FOUND, walk_ext4, walk_ext4
 
 pub(crate) const IMAGE_ROOT: &str = "/";
 
+/// What a path of a partition image is.
 #[derive(Clone)]
 pub enum Entry {
-    File { body: Rc<dyn Body> },
-    Symlink { target: String },
+    /// A regular file.
+    File {
+        /// The bytes of the file.
+        body: Rc<dyn Body>,
+    },
+    /// A symbolic link.
+    Symlink {
+        /// The target of the link.
+        target: String,
+    },
+    /// A directory.
     Dir,
 }
 
@@ -50,20 +64,29 @@ impl fmt::Debug for Entry {
     }
 }
 
+/// A path of a partition image, with what it is and its metadata.
 #[derive(Debug, Clone)]
 pub struct WalkedEntry<M = Metadata> {
+    /// The path from the root of the image, starting with `/`.
     pub path: String,
+    /// What the path is.
     pub entry: Entry,
+    /// The metadata of the path.
     pub metadata: M,
 }
 
+/// Every path of a partition image below its root, with the metadata of the root.
 #[derive(Debug, Clone)]
 pub struct Walked<M = Metadata> {
+    /// The metadata of the root directory.
     pub root: M,
+    /// The paths below the root.
     pub entries: Vec<WalkedEntry<M>>,
 }
 
 impl<M> Walked<M> {
+    /// The paths without `/lost+found` and the paths in it, which `mke2fs` makes in every ext4
+    /// image.
     #[must_use]
     pub fn without_lost_and_found(mut self) -> Self {
         self.entries
@@ -72,9 +95,12 @@ impl<M> Walked<M> {
     }
 }
 
+/// The file system format of a partition image.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum Format {
+    /// EROFS.
     Erofs,
+    /// ext4.
     Ext4,
 }
 
@@ -163,7 +189,9 @@ pub fn walk_with_metadata(source: Rc<dyn ByteSource>) -> Result<Walked, FsReadEr
     }
 }
 
+/// A regular file of a partition image, read through the image.
 pub struct ImageFile {
+    /// The bytes of the file.
     pub body: Rc<dyn Body>,
     place: FilePlace,
 }
@@ -188,7 +216,7 @@ impl ImageFile {
         }
     }
 
-    /// The ranges of the image that hold the bytes of the file, in the order of the file, each
+    /// The ranges of the image that contain the bytes of the file, in the order of the file, each
     /// whole block or compressed cluster that a read of the file decodes.
     ///
     /// # Errors
@@ -226,6 +254,7 @@ impl ImageFile {
     }
 }
 
+/// A partition image opened to find its files by path.
 pub struct ImageFiles(Lookup);
 
 enum Lookup {

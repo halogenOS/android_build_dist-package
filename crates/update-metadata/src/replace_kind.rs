@@ -7,8 +7,11 @@ use crate::install_operation::Type;
 /// data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReplaceKind {
+    /// The data is the blocks as they are.
     Replace,
+    /// The data is the blocks compressed with bzip2.
     ReplaceBz,
+    /// The data is the blocks compressed with xz.
     ReplaceXz,
 }
 
@@ -36,6 +39,7 @@ impl ReplaceKind {
         }
     }
 
+    /// The type of the install operations of this kind.
     #[must_use]
     pub fn operation_type(self) -> Type {
         match self {

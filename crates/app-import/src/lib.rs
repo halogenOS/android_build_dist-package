@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The entries written by signapk for an APK, made again by the build to install an app with its
+//! signature.
+
 #![forbid(unsafe_code)]
 
 mod error;

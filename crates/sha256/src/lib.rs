@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! SHA-256 checksums of bytes and bodies, written as 64 lowercase hexadecimal digits.
+
 #![forbid(unsafe_code)]
 
 use std::error::Error;
@@ -14,18 +16,26 @@ use sha2::{Digest, Sha256};
 const DIGEST_LEN: usize = 32;
 const TEXT_LEN: usize = 2 * DIGEST_LEN;
 
+/// The SHA-256 of some bytes.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type = "string"))]
 #[serde(try_from = "String", into = "String")]
 pub struct Sha256Digest([u8; DIGEST_LEN]);
 
+/// Why text is not a SHA-256 written as 64 lowercase hexadecimal digits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DigestError {
-    Length { len: usize },
+    /// The text is not 64 bytes long.
+    Length {
+        /// The number of bytes of the text.
+        len: usize,
+    },
+    /// The text has a character other than `0`-`9` and `a`-`f`.
     NotLowercaseHex,
 }
 
 impl Sha256Digest {
+    /// The SHA-256 of `bytes`.
     #[must_use]
     pub fn of(bytes: &[u8]) -> Self {
         Self(Sha256::digest(bytes).into())
@@ -45,20 +55,24 @@ impl Sha256Digest {
         Ok(digest.finish())
     }
 
+    /// The 32 bytes of the checksum.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 }
 
+/// The SHA-256 of bytes that arrive in pieces.
 #[derive(Clone, Default)]
 pub struct RunningDigest(Sha256);
 
 impl RunningDigest {
+    /// Adds `piece` to the bytes of the checksum.
     pub fn update(&mut self, piece: &[u8]) {
         self.0.update(piece);
     }
 
+    /// The SHA-256 of all pieces added so far.
     #[must_use]
     pub fn finish(self) -> Sha256Digest {
         Sha256Digest(self.0.finalize().into())

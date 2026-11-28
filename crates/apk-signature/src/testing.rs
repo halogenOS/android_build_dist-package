@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! APKs written for tests: zip archives with signature files and an APK signing block whose
+//! signatures are SHA-256 digests of a key and the signed bytes, which every Android version
+//! rejects.
+
 use std::fmt::Debug;
 use std::io::Write;
 use std::num::NonZeroUsize;
@@ -25,6 +29,7 @@ const ONLY_DISK_NUMBER: u16 = 0;
 const NO_INTERNAL_ATTRIBUTES: u16 = 0;
 const NO_EXTERNAL_ATTRIBUTES: u32 = 0;
 
+/// The length of a local file header without its name and extra field, in bytes.
 pub const LOCAL_HEADER_LEN: usize = 30;
 
 const BLOCK_ALIGNMENT: usize = 4096;
@@ -43,9 +48,12 @@ const PAYLOAD_NAMES: [&str; 3] = ["classes.dex", "resources.arsc", "AndroidManif
 
 const SAMPLE_LEN: usize = 32;
 
+/// How an entry is stored in the archive.
 #[derive(Clone, Copy, Debug)]
 pub enum Storage {
+    /// Without compression.
     Stored,
+    /// Compressed with deflate.
     Deflated,
 }
 
@@ -58,15 +66,22 @@ impl Storage {
     }
 }
 
+/// An entry of a written APK.
 pub struct Payload<'a> {
+    /// The name of the entry.
     pub name: &'a str,
+    /// The bytes of the entry before compression.
     pub data: &'a [u8],
+    /// How the entry is stored.
     pub storage: Storage,
+    /// Whether the lengths and CRC-32 of the entry follow its data in a data descriptor.
     pub descriptor: bool,
+    /// The alignment of the data of the entry in bytes, met by padding in its extra field.
     pub aligned_to: Option<NonZeroUsize>,
 }
 
 impl<'a> Payload<'a> {
+    /// An entry with `data`, stored without compression, alignment or data descriptor.
     #[must_use]
     pub fn stored(name: &'a str, data: &'a [u8]) -> Self {
         Self {
@@ -79,9 +94,12 @@ impl<'a> Payload<'a> {
     }
 }
 
+/// An APK signature scheme whose pair is in the signing block.
 #[derive(Clone, Copy, Debug)]
 pub enum Scheme {
+    /// The APK signature scheme v2.
     V2,
+    /// The APK signature scheme v3.
     V3,
 }
 
@@ -94,17 +112,26 @@ impl Scheme {
     }
 }
 
+/// The APK signing block of a written APK.
 pub struct SigningBlock<'a> {
+    /// The schemes whose pairs are in the block.
     pub schemes: &'a [Scheme],
+    /// The length of the block in bytes, filled up by a padding pair.
     pub len: usize,
 }
 
+/// How a written APK is signed.
 pub struct Signing<'a> {
+    /// The stand-in key of which the signatures are digests.
     pub key: &'a [u8],
+    /// The signers whose JAR signature files are in the APK, or `None` for an APK without them.
     pub signers: Option<&'a [&'a str]>,
+    /// The APK signing block, or `None` for an APK without one.
     pub block: Option<SigningBlock<'a>>,
 }
 
+/// An APK of `payload`, the signature files and signing block of `signing`, then the entries of
+/// `trailing`, which a signer does not write.
 #[must_use]
 pub fn signed_apk(
     payload: &[Payload<'_>],
@@ -141,6 +168,7 @@ pub fn signed_apk(
     apk
 }
 
+/// `len` bytes that repeat every 251 bytes, shifted by `seed`.
 #[must_use]
 pub fn noise(seed: u8, len: usize) -> Vec<u8> {
     (0..len)
@@ -148,6 +176,7 @@ pub fn noise(seed: u8, len: usize) -> Vec<u8> {
         .collect()
 }
 
+/// The data of the three entries of [`stored_payload`].
 #[must_use]
 pub fn payload_data() -> Vec<Vec<u8>> {
     (1..)
@@ -156,6 +185,8 @@ pub fn payload_data() -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// The entries `classes.dex`, `resources.arsc` and `AndroidManifest.xml` with `data`, stored
+/// without compression.
 #[must_use]
 pub fn stored_payload(data: &[Vec<u8>]) -> Vec<Payload<'_>> {
     PAYLOAD_NAMES
@@ -165,6 +196,7 @@ pub fn stored_payload(data: &[Vec<u8>]) -> Vec<Payload<'_>> {
         .collect()
 }
 
+/// The first, middle and last 32 bytes of `data`.
 #[must_use]
 pub fn samples_of(data: &[u8]) -> [&[u8]; 3] {
     let middle = (data.len() - SAMPLE_LEN) / 2;
@@ -175,6 +207,7 @@ pub fn samples_of(data: &[u8]) -> [&[u8]; 3] {
     ]
 }
 
+/// Where `needle` first starts in `haystack`.
 #[must_use]
 pub fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack

@@ -6,20 +6,29 @@ use serde::{Deserialize, Serialize};
 use crate::v1::ReleasePartsV1;
 use crate::{ReleaseError, ReleaseParts};
 
+/// The version of the format of a release manifest.
+///
+/// The updaterd of the release before a release reads that release. A release in a format
+/// unreadable by the updaterd of the release before it is published only beside the same
+/// release in a format readable by that updaterd.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(try_from = "u32", into = "u32")]
 pub enum FormatVersion {
+    /// The first format.
     V1,
     /// Lists every public source in one list: git repositories, OTA packages and image archives.
     V2,
     /// Lists the span of a stock file in the image of its stock partition.
     V3,
+    /// Lists limited requirements and the uncompressed payload of the package.
     V4,
 }
 
 impl FormatVersion {
+    /// The format written by this version.
     pub const LATEST: Self = Self::V4;
 
+    /// The number of the format in a manifest.
     #[must_use]
     pub fn number(self) -> u32 {
         match self {
@@ -40,6 +49,7 @@ impl FormatVersion {
         }
     }
 
+    /// Whether the package of a release lists its uncompressed payload.
     #[must_use]
     pub fn lists_uncompressed_payload(self) -> bool {
         match self {

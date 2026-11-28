@@ -10,54 +10,92 @@ use crate::{
     ContentFault, FormatVersion, ImagePath, PartitionName, Requirement, SourceFault, SourceIndex,
 };
 
+/// Why a document is not a release readable by this version.
 #[derive(Debug)]
 pub enum ReleaseError {
+    /// The document is not JSON of a release.
     Json(serde_json::Error),
+    /// The document has a format unsupported by this version.
     UnsupportedFormat {
+        /// The format of the document.
         found: u32,
     },
+    /// An image refers to a source not listed by the release, or to one of the wrong kind.
     ImageSource {
+        /// The partition of the image.
         partition: PartitionName,
+        /// What is wrong with the source.
         fault: SourceFault,
     },
+    /// A file of a built image does not fit the release.
     Content {
+        /// The partition of the image.
         partition: PartitionName,
+        /// The path of the file in the image.
         path: ImagePath,
+        /// What is wrong with the file.
         fault: ContentFault,
     },
+    /// The install flashes a partition without an image.
     FlashedImageMissing {
+        /// The partition.
         partition: PartitionName,
     },
+    /// The payload of the package writes a partition without an image.
     PayloadImageMissing {
+        /// The partition.
         partition: PartitionName,
     },
+    /// The install updates the super partition of a package without one.
     UpdateSuperWithoutSuper,
+    /// The install flashes a partition as logical when the groups of the super partition
+    /// do not have it, or as physical when one has it.
     LogicalMismatch {
+        /// The partition.
         partition: PartitionName,
+        /// Whether the install flashes the partition as logical.
         logical: bool,
     },
     /// A step flashes the other slot of a partition without being able to write it.
     OtherSlotUnwritable(OtherSlotUnwritable),
+    /// The release lists a source unused by the images and files.
     SourceUnused {
+        /// The source.
         index: SourceIndex,
     },
+    /// An image archive among the sources does not have parts.
     ImageArchiveWithoutParts {
+        /// The source.
         index: SourceIndex,
     },
+    /// A requirement is of a kind not listed by the format of the document.
     RequirementInOlderFormat(RequirementInOlderFormat),
+    /// The format lists the uncompressed payload, but the package does not list one.
     UncompressedPayloadMissing {
+        /// The format of the document.
         format: FormatVersion,
     },
+    /// The package lists an uncompressed payload in a format that does not list one.
     UncompressedPayloadInOlderFormat {
+        /// The format of the document.
         format: FormatVersion,
     },
+    /// The sizes of the uncompressed payload do not add up to its metadata, the bytes of its
+    /// images and its signatures.
     UncompressedPayloadLayout {
+        /// The number of bytes of the header and the manifest of the payload.
         metadata_size: u64,
+        /// The number of bytes of the metadata file.
         metadata_file_size: u64,
+        /// The number of bytes of the signatures.
         signatures_len: u64,
+        /// The number of bytes of the images of the payload, none when they add up to more than
+        /// `u64::MAX`.
         images_size: Option<u64>,
+        /// The number of bytes of the payload.
         size: u64,
     },
+    /// The lengths of the release add up to 2^64 bytes or more.
     TooLarge,
 }
 
@@ -165,9 +203,13 @@ impl fmt::Display for ReleaseError {
     }
 }
 
+/// A requirement limited to one product or of the variant, a slot or the type of a partition, in
+/// a format before 4, which lists only requirements of the product and the versions.
 #[derive(Debug)]
 pub struct RequirementInOlderFormat {
+    /// The format of the document.
     pub format: FormatVersion,
+    /// The requirement.
     pub requirement: Requirement,
 }
 

@@ -16,47 +16,71 @@ use crate::{
     SourceIndex, SourceUse, StockChange, UncompressedPayload,
 };
 
+/// The parts of a release as its manifest lists them, before the checks of [`Release::new`].
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseParts {
+    /// The format in which the manifest is written.
     pub format: FormatVersion,
+    /// The codename of the device.
     pub device: ReleaseName,
+    /// The release name of the build.
     pub build: ReleaseName,
+    /// What a phone must report before the release installs on it.
     pub requirements: Vec<Requirement>,
+    /// The public sources from which files of the release are fetched, each referred to by
+    /// its index.
     pub sources: Vec<Source>,
+    /// The image of each partition written by the release.
     pub images: BTreeMap<PartitionName, Image>,
+    /// The steps that install the release over fastboot, in order.
     pub install: Vec<Step>,
+    /// The OTA package that the build made.
     pub package: Package,
 }
 
 impl ReleaseParts {
+    /// Whether `partition` has an A and a B slot, which applies to each partition that the payload
+    /// of the package writes.
     #[must_use]
     pub fn is_slotted(&self, partition: &PartitionName) -> bool {
         self.package.partitions.contains_key(partition)
     }
 }
 
+/// The image of a partition, by where its bytes come from.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Image {
+    /// An image published whole by the release beside its manifest.
     Shipped {
+        /// The SHA-256 digest of the image.
         sha256: Sha256Digest,
+        /// The length of the image in bytes.
         size: u64,
     },
+    /// An image built from its free bytes and its unfree files.
     Built(BuiltImage),
+    /// An image fetched whole from a git repository.
     Fetched {
+        /// The blob of the image.
         blob: SourceBlob,
     },
     /// The whole image of `partition` in the image archive `source`.
     Stock {
+        /// The image archive among the sources of the release.
         source: SourceIndex,
+        /// The partition whose image the archive contains.
         partition: PartitionName,
+        /// The SHA-256 digest of the image.
         sha256: Sha256Digest,
+        /// The length of the image in bytes.
         size: u64,
     },
 }
 
 impl Image {
+    /// The length of the image in bytes.
     #[must_use]
     pub fn size(&self) -> u64 {
         match self {
@@ -69,6 +93,7 @@ impl Image {
         }
     }
 
+    /// The SHA-256 digest of the image.
     #[must_use]
     pub fn sha256(&self) -> Sha256Digest {
         match self {
@@ -81,6 +106,7 @@ impl Image {
         }
     }
 
+    /// The built image, where the image is built.
     #[must_use]
     pub fn built(&self) -> Option<&BuiltImage> {
         match self {
@@ -152,21 +178,32 @@ pub enum ImageDelivery<'a> {
     Waited,
 }
 
+/// An image built from bytes that the release publishes and files that it fetches from public
+/// sources.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct BuiltImage {
+    /// The length of the image in bytes.
     pub size: u64,
+    /// The SHA-256 digest of the image.
     pub sha256: Sha256Digest,
+    /// The bytes of the image other than its unfree files, which the release publishes
+    /// beside its manifest.
     pub free_bytes: WrittenImage,
+    /// Each unfree file of the image, by its path in the image,
+    /// with where it is fetched from.
     pub unfree_files: BTreeMap<ImagePath, Content>,
 }
 
+/// A file written by the build, by its SHA-256 digest and length.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct WrittenImage {
+    /// The SHA-256 digest of the file.
     pub sha256: Sha256Digest,
+    /// The length of the file in bytes.
     pub size: u64,
 }
 
@@ -191,25 +228,38 @@ impl BuiltImage {
     }
 }
 
+/// A step of the install over fastboot.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
+    /// Writes the image of `partition`.
     Flash {
+        /// The partition written by the step.
         partition: PartitionName,
+        /// Whether `partition` is a logical partition inside the super partition.
         logical: bool,
         /// The slot of `partition` written by the step.
         #[serde(default, skip_serializing_if = "FlashSlot::is_current")]
         slot: FlashSlot,
     },
+    /// Reboots the phone into fastbootd, the fastboot in userspace, which writes logical
+    /// partitions.
     RebootFastboot,
+    /// Writes the layout of the logical partitions into the super partition.
     UpdateSuper {
+        /// The partition that contains the metadata of the super partition.
         super_device: PartitionName,
+        /// The SHA-256 digest of the image of the empty super partition.
         sha256: Sha256Digest,
+        /// The length of the image of the empty super partition in bytes.
         size: u64,
     },
+    /// Erases `partition`.
     Erase {
+        /// The partition erased by the step.
         partition: PartitionName,
+        /// Whether the step runs only in an install that wipes the data of the phone.
         if_wipe: bool,
     },
 }
@@ -236,6 +286,7 @@ impl FlashSlot {
 #[wasm_bindgen::prelude::wasm_bindgen(typescript_custom_section)]
 const STEP_KIND_DECLARATION: &str = r#"export type StepKind = Step["step"];"#;
 
+/// A release whose images, install steps and sources fit together.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Release(ReleaseParts);
 
@@ -247,21 +298,21 @@ impl Release {
     ///
     /// Fails at the first of these faults:
     ///
-    /// * an image, or a file of a built image, refers to a source that the release does not list,
+    /// * an image, or a file of a built image, refers to a source not listed by the release,
     ///   or to a source of another kind than the one it needs;
-    /// * the delta of a file of a built image does not fit the file it changes, or the signature
+    /// * the delta of a file of a built image does not fit the changed file, or the signature
     ///   cut of an APK starts outside its edited blob or outside its stock file after the edit and
     ///   fixups of that file, or the signature of an app import starts outside the installed file;
-    /// * the change of a stock file with fixups does not list the size of the file that they make,
+    /// * the change of a stock file with fixups does not list the size of the file made by them,
     ///   or the change of a stock file without fixups lists one;
     /// * an install step flashes a partition that does not have an image, flashes a partition as
     ///   logical when it is not in the super partition or the other way round, flashes the other
     ///   slot of a logical partition or of a partition not written by the payload of the package,
     ///   or updates the super partition of a package that does not have one;
     /// * a payload partition does not have an image;
-    /// * a requirement is limited to one product, or names the variant, a slot or the type of a
+    /// * a requirement is limited to one product, or sets the variant, a slot or the type of a
     ///   partition, in a format before 4;
-    /// * the release lists a source that none of its images uses, or an image archive without
+    /// * the release lists a source unused by its images, or an image archive without
     ///   parts;
     /// * the package lists an uncompressed payload in a format before 4, does not list one in
     ///   format 4 or later, or lists one whose sizes do not add up to its metadata, the bytes of
@@ -326,6 +377,7 @@ impl Release {
         serde_json::to_string_pretty(&self.0)
     }
 
+    /// The parts of the release.
     #[must_use]
     pub fn parts(&self) -> &ReleaseParts {
         &self.0
@@ -377,15 +429,21 @@ impl Release {
     }
 }
 
-/// Why a file of the release cannot be fetched from the source that it names.
+/// Why a file of the release cannot be fetched from the source that it lists.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourceFault {
+    /// The file lists a source past the last source of the release.
     Missing {
+        /// The index of the source that the file lists.
         index: SourceIndex,
+        /// How many sources the release lists.
         sources: usize,
     },
+    /// The source is not of a kind from which the file can be fetched.
     WrongKind {
+        /// The index of the source that the file lists.
         index: SourceIndex,
+        /// What the file fetches from the source.
         needed: SourceUse,
     },
 }
@@ -456,7 +514,7 @@ fn check_uncompressed_payload(parts: &ReleaseParts) -> Result<(), ReleaseError> 
 }
 
 /// The metadata signature and the payload signature have the same length, and every operation
-/// of the payload carries the bytes of its image, so the sizes of the payload add up exactly.
+/// of the payload contains the bytes of its image, so the sizes of the payload add up exactly.
 fn check_payload_layout(
     parts: &ReleaseParts,
     payload: &UncompressedPayload,
@@ -483,6 +541,8 @@ fn check_payload_layout(
     })
 }
 
+/// The entries of `images` whose partition is written by the payload, by the payload partitions in
+/// `partitions`.
 pub fn payload_images<'a, T>(
     images: &'a BTreeMap<PartitionName, T>,
     partitions: &'a BTreeMap<PartitionName, Vec<ChunkOperation>>,
@@ -597,17 +657,51 @@ fn check_built_image(
     Ok(())
 }
 
+/// Why a file of a built image does not fit the release.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ContentFault {
+    /// The file cannot be fetched from the source that it lists.
     Source(SourceFault),
-    SignatureOutsideBlob { offset: u64, file_size: u64 },
-    SignatureOutsideStockFile { offset: u64, file_size: u64 },
-    AppImportOutsideInstalledFile { offset: u64, file_size: u64 },
-    FixedSizeMissing { fixups: usize },
-    FixedSizeWithoutFixups { fixed_size: u64 },
+    /// The signature cut of an APK starts outside its blob after the edit of the blob.
+    SignatureOutsideBlob {
+        /// Where the signature cut starts, in bytes.
+        offset: u64,
+        /// The length of the edited blob in bytes.
+        file_size: u64,
+    },
+    /// The signature cut of an APK starts outside its stock file after the edit and fixups
+    /// of that file.
+    SignatureOutsideStockFile {
+        /// Where the signature cut starts, in bytes.
+        offset: u64,
+        /// The length of the stock file after its edit and fixups, in bytes.
+        file_size: u64,
+    },
+    /// The signature of an app import starts outside the installed file.
+    AppImportOutsideInstalledFile {
+        /// Where the signature starts, in bytes.
+        offset: u64,
+        /// The length of the installed file in bytes.
+        file_size: u64,
+    },
+    /// The change of a stock file with fixups does not list the size of the file made by
+    /// them.
+    FixedSizeMissing {
+        /// How many fixups the file has.
+        fixups: usize,
+    },
+    /// The change of a stock file without fixups lists a size.
+    FixedSizeWithoutFixups {
+        /// The size listed by the change, in bytes.
+        fixed_size: u64,
+    },
+    /// The delta of the file does not fit the changed file.
     Delta(DeltaFault),
     /// The stock file lists its span in a format that does not list spans.
-    StockSpanInOlderFormat { format: FormatVersion },
+    StockSpanInOlderFormat {
+        /// The format of the document.
+        format: FormatVersion,
+    },
 }
 
 fn check_content(parts: &ReleaseParts, content: &Content) -> Result<(), ContentFault> {

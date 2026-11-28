@@ -2,11 +2,16 @@
 
 use super::bytes::{put, put_u16, put_u32, put_u64, to_u16, to_u32};
 
+/// The block size of the images built by the tests.
 pub const BLOCK: usize = 4096;
 const BLOCK_SIZE_BITS: u8 = 12;
+/// The offset of the superblock.
 pub const SUPERBLOCK_AT: usize = 1024;
+/// The number of bytes of an inode slot, by which a node id counts.
 pub const INODE_SLOT: usize = 32;
+/// The number of bytes of a compact inode.
 pub const COMPACT_INODE_LEN: usize = 32;
+/// The number of bytes of an extended inode.
 pub const EXTENDED_INODE_LEN: usize = 64;
 
 const SB_MAGIC: usize = 0;
@@ -18,19 +23,28 @@ const SB_BLOCKS: usize = 36;
 const SB_META_BLKADDR: usize = 40;
 const SB_XATTR_BLKADDR: usize = 44;
 const SB_FEATURE_INCOMPAT: usize = 80;
+/// The incompatible feature bit of LZ4 blocks padded with zeros before them.
 pub const INCOMPAT_LZ4_0PADDING: u32 = 0x0001;
 
+/// The fields of an EROFS superblock set by the tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Superblock {
+    /// The node id of the root directory.
     pub root_nid: u16,
+    /// The number of inodes.
     pub inodes: u64,
+    /// The number of blocks of the image.
     pub blocks: usize,
+    /// The block at which node ids start.
     pub meta_block: usize,
+    /// The block at which shared extended attributes start.
     pub xattr_block: usize,
+    /// The incompatible feature bits.
     pub incompat: u32,
 }
 
 impl Superblock {
+    /// Writes the superblock into `image`.
     pub fn write(&self, image: &mut [u8]) {
         let superblock = &mut image[SUPERBLOCK_AT..];
         put_u32(superblock, SB_MAGIC, MAGIC);
@@ -45,6 +59,7 @@ impl Superblock {
 }
 
 const INODE_FORMAT: usize = 0;
+/// The offset of the extended attribute count field in an inode.
 pub const INODE_XATTR_ICOUNT: usize = 2;
 const INODE_MODE: usize = 4;
 const COMPACT_INODE_NLINK: usize = 6;
@@ -58,12 +73,17 @@ const EXTENDED_INODE_NLINK: usize = 44;
 const FORMAT_EXTENDED: u16 = 1;
 const FORMAT_LAYOUT_SHIFT: u16 = 1;
 
+/// The layout of the data of an inode.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum DataLayout {
+    /// Consecutive blocks.
     #[default]
     FlatPlain,
+    /// Compressed, with a full index.
     CompressedFull,
+    /// Consecutive blocks with the tail inside the inode.
     FlatInline,
+    /// Compressed, with a compact index.
     CompressedCompact,
 }
 
@@ -78,17 +98,28 @@ impl DataLayout {
     }
 }
 
+/// The fields of an EROFS inode set by the tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Inode {
+    /// Whether the inode has the extended form.
     pub extended: bool,
+    /// The layout of the data.
     pub layout: DataLayout,
+    /// The extended attribute count field.
     pub xattr_icount: u16,
+    /// The file type and permission bits.
     pub mode: u16,
+    /// The number of links.
     pub nlink: u32,
+    /// The number of bytes of the file.
     pub size: u64,
+    /// The block address field, whose meaning the layout gives.
     pub raw_blkaddr: u32,
+    /// The inode number.
     pub ino: u32,
+    /// The id of the owning user.
     pub uid: u32,
+    /// The id of the owning group.
     pub gid: u32,
 }
 
@@ -140,24 +171,33 @@ impl Inode {
         bytes
     }
 
+    /// Writes the inode into `image` at offset `at`.
     pub fn write(&self, image: &mut [u8], at: usize) {
         put(image, at, &self.to_bytes());
     }
 }
 
+/// The number of bytes of a directory entry.
 pub const DIRENT_LEN: usize = 12;
+/// The offset of the node id in a directory entry.
 pub const DIRENT_NID: usize = 0;
 const DIRENT_NAMEOFF: usize = 8;
+/// The offset of the file type in a directory entry.
 pub const DIRENT_FILE_TYPE: usize = 10;
 
+/// The file type of a directory entry.
 #[derive(Clone, Copy, Debug)]
 pub enum FileType {
+    /// A regular file.
     Regular,
+    /// A directory.
     Directory,
+    /// A symbolic link.
     Symlink,
 }
 
 impl FileType {
+    /// The number of the type in a directory entry.
     #[must_use]
     pub const fn number(self) -> u8 {
         match self {
@@ -168,10 +208,14 @@ impl FileType {
     }
 }
 
+/// An entry of a directory block.
 #[derive(Clone, Copy, Debug)]
 pub struct DirEntry<'a> {
+    /// The name of the entry.
     pub name: &'a str,
+    /// The node id of the inode of the entry.
     pub nid: u64,
+    /// The file type of the entry.
     pub file_type: FileType,
 }
 

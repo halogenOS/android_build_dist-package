@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The removal of `/lost+found` from a walk.
+
 use fs_read::{Entry, Walked, WalkedEntry};
 
 fn walked_of(paths: &[&str]) -> Walked<()> {

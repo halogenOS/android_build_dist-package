@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Finds the bytes written by the signer of an APK: from the first signature file, or from the
+//! APK signing block where the APK does not have a signature file, to the end of the APK.
+
 #![forbid(unsafe_code)]
 
 mod error;
@@ -15,9 +18,12 @@ use zip::result::ZipError;
 pub use crate::error::{NotSigned, Refusal, SplitError};
 use crate::signer_files::is_written_by_signer;
 
+/// The bytes written by the signer into an APK.
 #[derive(Debug, Eq, PartialEq)]
 pub struct SignaturePart<'a> {
+    /// Where the signer's bytes start in the APK, in bytes.
     pub offset: u64,
+    /// The bytes from the offset to the end of the APK.
     pub bytes: &'a [u8],
 }
 

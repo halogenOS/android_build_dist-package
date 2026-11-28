@@ -4,12 +4,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::MetadataError;
 
+/// Whether a `security.selinux` value ends in a NUL character.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum NulPolicy {
+    /// The value ends in a NUL character.
     Terminated,
+    /// The value is the label alone.
     Unterminated,
 }
 
+/// An `SELinux` label, such as `u:object_r:vendor_file:s0`: not empty and without a NUL character.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct SelinuxLabel(String);
@@ -41,6 +45,7 @@ impl SelinuxLabel {
         Self::new(text.to_owned())
     }
 
+    /// The label as a `security.selinux` value, ending in a NUL as set by `nul`.
     #[must_use]
     pub fn to_xattr_value(&self, nul: NulPolicy) -> Vec<u8> {
         let mut value = Vec::with_capacity(self.0.len() + 1);
@@ -51,6 +56,7 @@ impl SelinuxLabel {
         value
     }
 
+    /// The text of the label.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0

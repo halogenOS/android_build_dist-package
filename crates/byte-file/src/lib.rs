@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Files read as sources and bodies, and files written under a partial name until they are
+//! complete.
+
 #![forbid(unsafe_code)]
 
 mod file_body;
@@ -21,6 +24,7 @@ use std::path::Path;
 
 use byte_io::{ByteSource, SourceError, to_len};
 
+/// An open file read at any offset.
 #[derive(Debug)]
 pub struct FileSource {
     file: File,

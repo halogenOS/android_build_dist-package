@@ -11,23 +11,40 @@ const MAX_NAME_LEN: usize = 255;
 
 const HTTPS_SCHEME: &str = "https://";
 
+/// The kind of text read by a release into a type of its own, with the rule for the text.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextKind {
+    /// A [`PartitionName`](crate::PartitionName).
     PartitionName,
+    /// A [`ImagePath`](crate::ImagePath).
     ImagePath,
+    /// A [`RepositoryPath`](crate::RepositoryPath).
     RepositoryPath,
+    /// A [`ReleaseName`](crate::ReleaseName).
     ReleaseName,
+    /// A [`RepositoryName`](crate::RepositoryName).
     RepositoryName,
+    /// A [`StockPackageName`](crate::StockPackageName).
     StockPackageName,
+    /// A [`StockPackageAddress`](crate::StockPackageAddress).
     StockPackageAddress,
+    /// A [`PropertyValue`](crate::PropertyValue).
     PropertyValue,
+    /// A [`SuperGroupName`](crate::SuperGroupName).
     SuperGroupName,
+    /// A [`OtaCertificate`](crate::OtaCertificate).
     OtaCertificate,
+    /// A [`PhonePartitionName`](crate::PhonePartitionName).
     PhonePartitionName,
+    /// A [`ProductName`](crate::ProductName).
     ProductName,
+    /// A [`RequiredValue`](crate::RequiredValue).
     RequiredValue,
+    /// A [`ReleaseTag`](crate::ReleaseTag).
     ReleaseTag,
+    /// A [`BuildKind`](crate::BuildKind).
     BuildKind,
+    /// A [`PatchLevel`](crate::PatchLevel).
     PatchLevel,
 }
 
@@ -93,9 +110,12 @@ impl fmt::Display for TextKind {
     }
 }
 
+/// Text read as a kind of text whose rule it does not follow.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvalidText {
+    /// The kind of text expected.
     pub kind: TextKind,
+    /// The text.
     pub text: String,
 }
 
@@ -122,6 +142,7 @@ macro_rules! name_type {
         pub struct $name(String);
 
         impl $name {
+            /// The text.
             #[must_use]
             pub fn as_str(&self) -> &str {
                 &self.0
@@ -166,40 +187,71 @@ macro_rules! name_type {
     };
 }
 
-name_type!(PartitionName, |text| {
-    !text.is_empty()
-        && text
-            .bytes()
-            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_'))
-});
+name_type!(
+    /// The name of a partition in a release, without a slot suffix: lowercase letters, digits
+    /// and underscores.
+    PartitionName,
+    |text| {
+        !text.is_empty()
+            && text
+                .bytes()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+    }
+);
 
-name_type!(ImagePath, is_relative_path);
+name_type!(
+    /// The path of a file in a partition image, from its root and without a leading slash.
+    ImagePath,
+    is_relative_path
+);
 
-name_type!(RepositoryPath, is_relative_path);
+name_type!(
+    /// The path of a file in a git repository, from its root and without a leading slash.
+    RepositoryPath,
+    is_relative_path
+);
 
-name_type!(ReleaseName, is_file_name);
+name_type!(
+    /// The name of the device or of the build of a release: letters, digits and `. _ + @ -`.
+    ReleaseName,
+    is_file_name
+);
 
-name_type!(RepositoryName, |text| {
-    text.split_once('/').is_some_and(|(organization, name)| {
-        is_plain_name(organization, b"._-") && is_plain_name(name, b"._-")
-    })
-});
+name_type!(
+    /// The name of a git repository on its host, as `ORGANIZATION/NAME`.
+    RepositoryName,
+    |text| {
+        text.split_once('/').is_some_and(|(organization, name)| {
+            is_plain_name(organization, b"._-") && is_plain_name(name, b"._-")
+        })
+    }
+);
 
-name_type!(StockPackageName, is_file_name);
+name_type!(
+    /// The file name of a stock OTA package.
+    StockPackageName,
+    is_file_name
+);
 
-name_type!(StockPackageAddress, |text| {
-    !text.contains(|c: char| c.is_whitespace() || c.is_control())
-        && host_and_path(text)
-            .is_some_and(|(host, path)| is_dns_host(host) && is_file_name(last_segment(path)))
-});
+name_type!(
+    /// The HTTPS address of a stock OTA package, whose path ends in its file name.
+    StockPackageAddress,
+    |text| {
+        !text.contains(|c: char| c.is_whitespace() || c.is_control())
+            && host_and_path(text)
+                .is_some_and(|(host, path)| is_dns_host(host) && is_file_name(last_segment(path)))
+    }
+);
 
 impl StockPackageAddress {
+    /// The file name at the end of the path of the address.
     #[must_use]
     pub fn file_name(&self) -> StockPackageName {
         let (_host, path) = host_and_path(&self.0).unwrap_or_default();
         StockPackageName(last_segment(path).to_owned())
     }
 
+    /// The host of the address.
     #[must_use]
     pub fn host(&self) -> &str {
         host_and_path(&self.0).unwrap_or_default().0
@@ -215,17 +267,34 @@ fn last_segment(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or_default()
 }
 
-name_type!(PropertyValue, |text| !text.is_empty()
-    && !text.contains(char::is_control));
+name_type!(
+    /// The value of a build property, not empty and without control characters.
+    PropertyValue,
+    |text| !text.is_empty()
+        && !text.contains(char::is_control)
+);
 
-name_type!(SuperGroupName, is_one_word);
+name_type!(
+    /// The name of a group of the super partition.
+    SuperGroupName,
+    is_one_word
+);
 
-name_type!(PhonePartitionName, |text| is_one_word(text)
-    && !text.contains(':'));
+name_type!(
+    /// The name of a partition as the phone reports it, without colons.
+    PhonePartitionName,
+    |text| is_one_word(text)
+        && !text.contains(':')
+);
 
-name_type!(ProductName, is_one_word);
+name_type!(
+    /// The product name of a phone, as its bootloader reports it.
+    ProductName,
+    is_one_word
+);
 
 impl ImagePath {
+    /// The path of the directory that contains the file, none for a file in the root.
     #[must_use]
     pub fn parent(&self) -> Option<Self> {
         self.0
@@ -235,6 +304,7 @@ impl ImagePath {
 }
 
 impl RepositoryPath {
+    /// The names of the path from the root on.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.0.split('/')
     }

@@ -9,6 +9,9 @@ use crate::PackageError;
 use crate::package::write_framed_on_threads;
 use crate::payload::{Payload, PayloadFraming, PayloadImageSource};
 
+/// Writes the payload of an OTA package to `out` in order, and returns the bytes around its
+/// operation data. Worker threads build the operation data from `images`.
+///
 /// # Errors
 ///
 /// Fails as `write_on_threads` does, and when a signature has another length than the payload

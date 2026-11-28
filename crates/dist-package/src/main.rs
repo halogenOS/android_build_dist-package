@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The command that writes the dist packages installed by the installer page.
+
 #![forbid(unsafe_code)]
 
 mod android_info;

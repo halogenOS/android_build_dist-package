@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The manifest of a release: what a phone must report before the release installs on it, the
+//! public sources and images from which the release is installed, the install steps and the OTA
+//! package, with the checks that these fit together. The build writes it and the updater reads it.
+
 #![forbid(unsafe_code)]
 
 mod content;

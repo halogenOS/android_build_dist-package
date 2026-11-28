@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use crate::{ByteSource, SourceCursor, SourceError, to_len};
 
+/// Bytes of a known length that are read from the start to the end, as often as needed.
 pub trait Body {
+    /// The number of bytes of the body.
     fn len(&self) -> u64;
 
     /// Opens a reader for the bytes of the body, from the start.
@@ -16,6 +18,7 @@ pub trait Body {
     /// opened.
     fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError>;
 
+    /// Whether the body is empty.
     #[must_use]
     fn is_empty(&self) -> bool {
         self.len() == 0
@@ -28,6 +31,7 @@ impl fmt::Debug for dyn Body + '_ {
     }
 }
 
+/// One read of a body from its start.
 pub trait BodyReader {
     /// Reads the next bytes into `buf` and returns how many it read, 0 at the end of the body.
     ///
@@ -47,12 +51,14 @@ impl BodyReader for &[u8] {
     }
 }
 
+/// A body of bytes in memory.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VecBody {
     bytes: Vec<u8>,
 }
 
 impl VecBody {
+    /// The body of `bytes`.
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
         Self { bytes }
@@ -69,11 +75,13 @@ impl Body for VecBody {
     }
 }
 
+/// The bytes of a source read as a body, from its first byte to its last.
 pub struct SourceBody {
     source: Rc<dyn ByteSource>,
 }
 
 impl SourceBody {
+    /// The body of all bytes of `source`.
     #[must_use]
     pub fn new(source: Rc<dyn ByteSource>) -> Self {
         Self { source }

@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Writes the OTA package of a release from its payload images, with the signatures listed by
+//! the release, and reads the signatures and operations of a signed OTA package.
+
 #![forbid(unsafe_code)]
 
 mod error;

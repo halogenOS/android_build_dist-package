@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The singular and plural that `counted` writes.
+
 use counted::counted;
 
 #[test]

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The build of images whose files are filled in from fetched, edited and signed files.
+
 use std::rc::Rc;
 use std::str::FromStr;
 

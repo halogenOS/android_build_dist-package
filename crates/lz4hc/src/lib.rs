@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: BSD-2-Clause
 
+//! LZ4 HC compression at level 9 of the start of an input into a block of a given size.
+
 #![forbid(unsafe_code)]
 
 mod block;
@@ -20,16 +22,25 @@ const MIN_LENGTH: usize = MFLIMIT + 1;
 const OPTIMAL_ML: usize = 18;
 const MAX_INPUT_LEN: usize = 0x7E00_0000;
 
+/// An LZ4 block that contains the longest start of an input that fits it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FittedBlock {
+    /// The compressed bytes of the block.
     pub bytes: Vec<u8>,
+    /// The number of bytes from the start of the input contained in the block.
     pub consumed: usize,
 }
 
+/// Why an input cannot be compressed into an LZ4 block.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CompressError {
+    /// The block does not have room for a byte.
     NoCapacity,
-    InputTooLong { len: usize },
+    /// The input is longer than LZ4 compresses at once.
+    InputTooLong {
+        /// The number of bytes of the input.
+        len: usize,
+    },
 }
 
 impl fmt::Display for CompressError {

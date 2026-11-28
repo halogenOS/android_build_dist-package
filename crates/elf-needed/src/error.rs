@@ -16,9 +16,9 @@ pub enum ElfError {
     MissingHeader,
     /// The file does not start with the magic of an ELF file.
     NotElf,
-    /// The ELF header names a version other than 1.
+    /// The ELF header sets a version other than 1.
     UnsupportedVersion,
-    /// The ELF header names a class other than 32 or 64 bit.
+    /// The ELF header sets a class other than 32 or 64 bit.
     UnsupportedClass,
     /// The file is big-endian. The edits read only little-endian files.
     BigEndian,
@@ -27,16 +27,26 @@ pub enum ElfError {
     /// The file is a program linked to a fixed address, whose sections
     /// patchelf moves in a way that is not ported here.
     FixedAddressProgram,
+    /// The program header table lies past the end of the file.
     ProgramHeadersOutOfBounds,
+    /// The file does not have section headers.
     NoSectionHeaders,
+    /// The section header table lies past the end of the file.
     SectionHeadersOutOfBounds,
+    /// The ELF header gives the program headers another size than the
+    /// class of the file has.
     ProgramHeaderSize,
+    /// The ELF header points to a section name table past the last section.
     StringTableIndexOutOfBounds,
+    /// The section name table is empty.
     StringTableEmpty,
+    /// The section name table does not end with a zero byte.
     StringTableNotTerminated,
+    /// A section name lies out of bounds.
     SectionNameOutOfBounds,
     /// The file has no section of this name.
     SectionMissing {
+        /// The name of the section.
         name: Vec<u8>,
     },
     /// The file has a `DT_JMPREL` entry but no section of relocations for
@@ -44,7 +54,7 @@ pub enum ElfError {
     JumpRelocationsMissing,
     /// A symbol lies in a section without a name.
     SymbolInUnnamedSection,
-    /// A note segment holds note sections with gaps between them.
+    /// A note segment contains note sections with gaps between them.
     NoteSectionsNotContiguous,
     /// A note section lies partly outside its segment.
     NoteSectionPartlyMapped,
@@ -56,16 +66,19 @@ pub enum ElfError {
     /// pattern has a character that the pattern would read as other than
     /// itself or any character.
     UnsupportedName {
+        /// The library name.
         name: String,
     },
     /// A name in the file is not UTF-8.
     NameNotUtf8 {
+        /// The bytes of the name.
         name: Vec<u8>,
     },
     /// A structure lies past the end of the file.
     OutOfBounds,
     /// A value does not fit the field it is written to.
     ValueTooLarge {
+        /// The value.
         value: u64,
     },
 }
@@ -112,7 +125,7 @@ impl fmt::Display for ElfError {
                 f.write_str("a symbol lies in a section without a name")
             }
             Self::NoteSectionsNotContiguous => {
-                f.write_str("a note segment holds note sections with gaps between them")
+                f.write_str("a note segment contains note sections with gaps between them")
             }
             Self::NoteSectionPartlyMapped => {
                 f.write_str("a note section lies partly outside its segment")

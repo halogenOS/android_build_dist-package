@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The reading of compressed EROFS files, in each index form and layout, and the reported faults.
+
 mod failures;
 mod inodes;
 mod layouts;

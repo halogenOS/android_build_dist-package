@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Bytes read by offset from files, memory and downloads, and bodies read once from start to end,
+//! with checks that every read delivers its declared length.
+
 #![forbid(unsafe_code)]
 
 mod body;
@@ -11,6 +14,7 @@ mod le;
 mod range_set;
 mod scratch;
 mod source;
+/// Sources for tests that record their reads or fail the reads of a range.
 #[cfg(feature = "testing")]
 pub mod testing;
 mod transfer;

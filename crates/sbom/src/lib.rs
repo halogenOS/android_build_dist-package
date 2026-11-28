@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Writes an SPDX 2.3 SBOM of the repositories of a source tree managed by repo, each at the
+//! commit checked out in it.
+
 #![forbid(unsafe_code)]
 
 mod error;

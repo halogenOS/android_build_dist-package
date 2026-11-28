@@ -7,14 +7,20 @@ use sha256::Sha256Digest;
 
 use crate::{BuiltImage, FetchedFile, Origin, PartitionName};
 
+/// A file laid out in a [`FileStore`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredFile<'a> {
+    /// Where the bytes of the file come from.
     pub origin: Origin<'a>,
+    /// The SHA-256 digest of the file.
     pub sha256: Sha256Digest,
+    /// The length of the file in bytes.
     pub size: u64,
+    /// Where the file starts in its store, in bytes.
     pub offset: u64,
 }
 
+/// Distinct files laid out one after the other in the order of their SHA-256 digests.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileStore<'a> {
     files: BTreeMap<Sha256Digest, StoredFile<'a>>,
@@ -43,41 +49,55 @@ impl<'a> FileStore<'a> {
         Self { files }
     }
 
+    /// The files in the order in which they lie in the store.
     pub fn files(&self) -> impl Iterator<Item = &StoredFile<'a>> {
         self.files.values()
     }
 
+    /// The file whose SHA-256 digest is `sha256`, if the store has it.
     #[must_use]
     pub fn file(&self, sha256: &Sha256Digest) -> Option<&StoredFile<'a>> {
         self.files.get(sha256)
     }
 
+    /// The length of the store in bytes, the sum of the lengths of its files.
     #[must_use]
     pub fn len(&self) -> u64 {
         self.files.values().map(|file| file.size).sum()
     }
 
+    /// Whether the store is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
 }
 
+/// The files of built images, laid out in one store of the files used by several images and one
+/// store per image of the files used only by that image.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BuiltImageStores<'a> {
+    /// The files used by more than one image.
     pub shared: FileStore<'a>,
+    /// The files of each image, in the order of the images.
     pub images: Vec<BuiltImageFiles<'a>>,
 }
 
+/// The files of one built image.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BuiltImageFiles<'a> {
+    /// The partition for which the image is built.
     pub partition: &'a PartitionName,
+    /// The image.
     pub image: &'a BuiltImage,
+    /// The files used only by this image.
     pub unshared: FileStore<'a>,
+    /// The files of the shared store used by this image, with their place in that store.
     pub shared_used: Vec<StoredFile<'a>>,
 }
 
 impl<'a> BuiltImageStores<'a> {
+    /// Lays out the files of `images`, each paired with the partition for which it is built.
     #[must_use]
     pub fn of(images: impl IntoIterator<Item = (&'a PartitionName, &'a BuiltImage)>) -> Self {
         let files: Vec<_> = images

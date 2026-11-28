@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Android sparse images, as `system/core/libsparse/sparse_format.h` defines them: reading their
+//! chunks, writing a raw image as one, and splitting one into parts no longer than a given length.
+
 #![forbid(unsafe_code)]
 
 mod error;

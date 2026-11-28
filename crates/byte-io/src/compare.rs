@@ -5,6 +5,8 @@ use std::num::NonZeroUsize;
 use crate::transfer::CheckedReader;
 use crate::{Body, Scratch, SourceError, to_len};
 
+/// The two buffers into which [`first_difference`] reads the compared pieces, reused for every
+/// comparison.
 #[derive(Debug)]
 pub struct ComparisonBuffers {
     left: Scratch,
@@ -12,6 +14,7 @@ pub struct ComparisonBuffers {
 }
 
 impl ComparisonBuffers {
+    /// Two buffers of `piece_len` bytes each.
     #[must_use]
     pub fn new(piece_len: NonZeroUsize) -> Self {
         Self {

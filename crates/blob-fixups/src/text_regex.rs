@@ -36,7 +36,9 @@ pub struct TextRegexReplace {
 pub enum UnsupportedTextRegex {
     /// The pattern is no regular expression that this crate reads.
     Unparsable {
+        /// The pattern.
         pattern: String,
+        /// Why the pattern cannot be parsed.
         source: Box<regex_syntax::Error>,
     },
     /// The pattern has syntax that Python reads otherwise.
@@ -47,7 +49,9 @@ pub enum UnsupportedTextRegex {
     TooManyGroups(String),
     /// The regular expression of the pattern could not be built.
     Unbuildable {
+        /// The pattern.
         pattern: String,
+        /// Why the regular expression cannot be built.
         source: Box<BuildError>,
     },
     /// The replacement has a backslash, which starts an escape or a group

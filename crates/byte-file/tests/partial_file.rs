@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The writing, reopening and commit of a partial file.
+
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::symlink;

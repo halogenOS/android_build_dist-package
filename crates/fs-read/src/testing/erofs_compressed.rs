@@ -27,11 +27,14 @@ fn push_length_extension(block: &mut Vec<u8>, length: usize) {
     block.push(u8::try_from(rest).expect("the rest is below 255"));
 }
 
+/// `unit` repeated until `len` bytes.
 #[must_use]
 pub fn repeated(unit: &[u8], len: usize) -> Vec<u8> {
     unit.iter().copied().cycle().take(len).collect()
 }
 
+/// An LZ4 block that decodes to `unit` repeated until `len` bytes: `unit` as literals, then one
+/// match of the bytes before, then the last 5 bytes as literals.
 #[must_use]
 pub fn lz4_repeating(unit: &[u8], len: usize) -> Vec<u8> {
     let coded_match_len = len - unit.len() - LAST_LITERALS - MIN_MATCH;
@@ -45,6 +48,7 @@ pub fn lz4_repeating(unit: &[u8], len: usize) -> Vec<u8> {
     block
 }
 
+/// An LZ4 block that decodes to `data`, all of it as literals.
 #[must_use]
 pub fn lz4_literals(data: &[u8]) -> Vec<u8> {
     let mut block = vec![nibble(data.len()) << 4];
@@ -54,24 +58,35 @@ pub fn lz4_literals(data: &[u8]) -> Vec<u8> {
 }
 
 const MAP_HEADER_LEN: usize = 8;
+/// The offset of the advise field in the map header of a compressed inode.
 pub const HEADER_ADVISE: usize = 4;
 const HEADER_ALGORITHMS: usize = 6;
+/// The offset of the logical cluster size field in the map header of a compressed inode.
 pub const HEADER_CLUSTER_BITS: usize = 7;
 const ADVISE_COMPACTED_2B: u16 = 0x0001;
 const ADVISE_BIG_PCLUSTER: u16 = 0x0002 | 0x0004;
 const FULL_INDEX_AFTER_HEADER: usize = 16;
 const FULL_ENTRY_LEN: usize = 8;
+/// The offset of the cluster offset in an entry of a full index.
 pub const FULL_CLUSTER_OFFSET: usize = 2;
+/// The offset of the block address of the physical cluster in an entry of a full index.
 pub const FULL_BLKADDR: usize = 4;
+/// The offset of the distance to the head in a non-head entry of a full index, which shares its
+/// place with the block address.
 pub const FULL_DELTA0: usize = 4;
+/// The bit of the first non-head entry of a big physical cluster that marks its block count.
 pub const BLOCK_COUNT_FLAG: u16 = 0x0800;
 const BLOCK_COUNT_MAX: usize = 0x07ff;
 const COMPACT_TYPE_SHIFT: u32 = 12;
 
+/// The type of the logical cluster at the start of a physical cluster.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Head {
+    /// The physical cluster is stored uncompressed.
     Plain,
+    /// The physical cluster is compressed with the first algorithm of the image.
     Head1,
+    /// The physical cluster is compressed with the second algorithm of the image.
     Head2,
 }
 
@@ -87,9 +102,12 @@ impl Head {
 
 const NON_HEAD_TYPE_BITS: u16 = 2;
 
+/// The form of the index of logical clusters of a compressed file.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IndexKind {
+    /// An entry of 8 bytes for each logical cluster.
     Full,
+    /// Entries of 2 bytes, packed in zones.
     Compact,
 }
 
@@ -242,17 +260,23 @@ fn compact_index(first_at: usize, slots: &[Slot], big: bool) -> Vec<u8> {
 const META_BLOCK: usize = 1;
 const ROOT_NID: u16 = 1;
 const FILE_NID: u16 = 2;
+/// The name of the compressed file in the root directory of the image.
 pub const FILE_NAME: &str = "file";
 const MAP_HEADER_ALIGNMENT: usize = 8;
 
+/// A physical cluster as the image stores it.
 #[derive(Clone, Debug)]
 pub struct Stored {
+    /// The stored bytes, without padding.
     pub bytes: Vec<u8>,
+    /// The number of blocks that the cluster takes.
     pub blocks: usize,
+    /// Whether the bytes are an LZ4 block, which the image pads with zeros before it.
     pub compressed: bool,
 }
 
 impl Stored {
+    /// A cluster of `blocks` blocks that stores `bytes` uncompressed.
     #[must_use]
     pub fn plain(bytes: Vec<u8>, blocks: usize) -> Self {
         Self {
@@ -262,6 +286,7 @@ impl Stored {
         }
     }
 
+    /// A cluster of `blocks` blocks that stores the LZ4 block `bytes`.
     #[must_use]
     pub fn lz4(bytes: Vec<u8>, blocks: usize) -> Self {
         Self {
@@ -272,45 +297,71 @@ impl Stored {
     }
 }
 
+/// A part of the file stored by one physical cluster.
 #[derive(Clone, Copy, Debug)]
 pub struct Extent {
+    /// The offset in the file at which the part starts.
     pub start: u64,
+    /// The type of the logical cluster at the start of the part.
     pub head: Head,
+    /// The index in [`CompressedImage::stored`] of the physical cluster of the part.
     pub stored: usize,
 }
 
+/// The places of the parts of a built image.
 #[derive(Clone, Copy, Debug)]
 pub struct ImageLayout {
+    /// The offset of the inode of the file.
     pub file_inode_at: usize,
+    /// The offset of the map header of the file.
     pub header_at: usize,
+    /// The offset of the index of the file.
     pub index_at: usize,
+    /// The block of the root directory.
     pub directory_block: usize,
+    /// The block of the first physical cluster.
     pub first_stored_block: usize,
+    /// The number of blocks of the image.
     pub blocks: usize,
 }
 
 impl ImageLayout {
+    /// The offset of the entry of logical cluster `cluster` in a full index.
     #[must_use]
     pub const fn full_entry_at(&self, cluster: usize) -> usize {
         self.index_at + cluster * FULL_ENTRY_LEN
     }
 }
 
+/// An EROFS image whose root directory contains one compressed file, [`FILE_NAME`].
 #[derive(Clone, Debug)]
 pub struct CompressedImage {
+    /// The number of bytes of the file.
     pub size: u64,
+    /// The form of the index of the file.
     pub index: IndexKind,
+    /// The size of a logical cluster as a shift of the block size.
     pub cluster_bits_above_block: u8,
+    /// Whether a physical cluster can take more than one block.
     pub big_pclusters: bool,
+    /// Whether the image sets the `LZ4_0PADDING` feature, which pads LZ4 blocks with zeros before
+    /// them.
     pub lz4_zero_padding: bool,
+    /// The algorithms field of the map header.
     pub algorithms: u8,
+    /// Whether the inode of the file has the extended form.
     pub extended_inode: bool,
+    /// The extended attribute count field of the inode of the file.
     pub xattr_icount: u16,
+    /// The parts of the file, in the order of the file.
     pub extents: Vec<Extent>,
+    /// The physical clusters, in the order of the image.
     pub stored: Vec<Stored>,
 }
 
 impl CompressedImage {
+    /// An image of a file of `size` bytes with an index of `index`, logical clusters of one block,
+    /// LZ4 zero padding and without parts yet.
     #[must_use]
     pub fn new(size: u64, index: IndexKind) -> Self {
         Self {
@@ -327,6 +378,7 @@ impl CompressedImage {
         }
     }
 
+    /// The number of bytes of a logical cluster.
     #[must_use]
     pub fn cluster_size(&self) -> u64 {
         to_len(BLOCK) << self.cluster_bits_above_block
@@ -360,6 +412,7 @@ impl CompressedImage {
                 .sum::<usize>()
     }
 
+    /// The places of the parts of the image written by [`Self::build`].
     #[must_use]
     pub fn layout(&self) -> ImageLayout {
         let file_inode_at = META_BLOCK * BLOCK + usize::from(FILE_NID) * INODE_SLOT;
@@ -493,6 +546,7 @@ impl CompressedImage {
         bytes
     }
 
+    /// The bytes of the image.
     #[must_use]
     pub fn build(&self) -> Vec<u8> {
         let layout = self.layout();

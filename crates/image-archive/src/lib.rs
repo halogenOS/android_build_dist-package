@@ -67,7 +67,9 @@ const IMAGE_SUFFIX: &str = ".img";
 /// `total` bytes that the block contains up to the end of the image.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Decoded {
+    /// How many bytes the decoder has decoded.
     pub done: u64,
+    /// How many bytes the block contains up to the end of the image.
     pub total: u64,
 }
 

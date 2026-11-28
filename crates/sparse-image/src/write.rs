@@ -9,12 +9,20 @@ use byte_io::{ByteSource, SourceError, to_len, usize_from_u32};
 
 use crate::format::{ChunkHeader, ChunkType, FileHeader, SparseLayout};
 
+/// The number of bytes of a block of the sparse images written by this crate.
 pub const BLOCK_LEN: u32 = 4096;
 
+/// Why a raw image cannot be written as a sparse image.
 #[derive(Debug)]
 pub enum SparseWriteError {
-    BlockCount { len: u64 },
+    /// The raw image is not between 1 and `u32::MAX` whole blocks long.
+    BlockCount {
+        /// The number of bytes of the raw image.
+        len: u64,
+    },
+    /// The raw image cannot be read.
     Read(SourceError),
+    /// The sparse image cannot be written.
     Write(io::Error),
 }
 

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+/// Little-endian writes into image bytes and bytes that do not compress.
 pub mod bytes;
+/// A builder of an EROFS image with one compressed file.
 pub mod erofs_compressed;
+/// The structures of an EROFS image: superblock, inodes and directory entries.
 pub mod erofs_image;
 
 use std::rc::Rc;
@@ -15,22 +18,37 @@ use crate::{Entry, Lz4Padding, RunCoding, StoredFile, WalkedEntry};
 
 const EXT4_HEAD_LEN: usize = 4096;
 
+/// A source of `bytes` in memory.
 #[must_use]
 pub fn source_of(bytes: Vec<u8>) -> Rc<dyn ByteSource> {
     Rc::new(MemorySource::new(bytes))
 }
 
+/// A walked path with the bytes of a file read, to compare in a test.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadEntry {
-    File { content: Vec<u8> },
-    Symlink { target: String },
+    /// A regular file.
+    File {
+        /// The bytes of the file.
+        content: Vec<u8>,
+    },
+    /// A symbolic link.
+    Symlink {
+        /// The target of the link.
+        target: String,
+    },
+    /// A directory.
     Dir,
 }
 
+/// A walked path with the bytes of a file read and its metadata, to compare in a test.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadWalkedEntry<M = Metadata> {
+    /// The path from the root of the image.
     pub path: String,
+    /// What the path is.
     pub entry: ReadEntry,
+    /// The metadata of the path.
     pub metadata: M,
 }
 
@@ -55,6 +73,7 @@ impl Entry {
 }
 
 impl<M: Clone> WalkedEntry<M> {
+    /// The walked path, with the bytes of a file read.
     #[must_use]
     pub fn read(&self) -> ReadWalkedEntry<M> {
         ReadWalkedEntry {
@@ -65,6 +84,7 @@ impl<M: Clone> WalkedEntry<M> {
     }
 }
 
+/// The walked paths, with the bytes of each file read.
 #[must_use]
 pub fn read_walk(entries: &[(String, Entry)]) -> Vec<(String, ReadEntry)> {
     entries
@@ -73,6 +93,8 @@ pub fn read_walk(entries: &[(String, Entry)]) -> Vec<(String, ReadEntry)> {
         .collect()
 }
 
+/// The first 4096 bytes of an ext4 image whose superblock has the ext4 magic number and the block
+/// size field `log_block_size`, and nothing else.
 #[must_use]
 pub fn ext4_head(log_block_size: u32) -> Vec<u8> {
     let mut head = vec![0; EXT4_HEAD_LEN];

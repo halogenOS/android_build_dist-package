@@ -8,13 +8,22 @@ use crate::error::{Corruption, FsReadError, UnsupportedLayout};
 
 const LZ4_MAX_EXPANSION: usize = 255;
 
+/// The algorithm that compresses the physical clusters of an EROFS file.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PclusterAlgorithm {
+    /// LZ4, the only algorithm that this reader decodes.
     Lz4,
+    /// LZMA.
     Lzma,
+    /// DEFLATE.
     Deflate,
+    /// Zstandard.
     Zstandard,
-    Other { id: u8 },
+    /// An algorithm not defined by EROFS.
+    Other {
+        /// The number of the algorithm.
+        id: u8,
+    },
 }
 
 impl PclusterAlgorithm {

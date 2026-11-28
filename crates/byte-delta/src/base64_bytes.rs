@@ -18,11 +18,13 @@ use serde::{Deserialize, Serialize};
 pub struct Base64Bytes(Vec<u8>);
 
 impl Base64Bytes {
+    /// `bytes`, to be written as base64.
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
         Self(bytes)
     }
 
+    /// The bytes, decoded.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0

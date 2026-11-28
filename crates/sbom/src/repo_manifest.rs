@@ -18,7 +18,9 @@ pub(crate) const REPO_MANIFEST_ARGUMENTS: [&str; 3] = ["manifest", "-r", "--form
 /// Which manifests repo lists the projects of.
 #[derive(Clone, Copy, Debug)]
 pub enum ManifestListing {
+    /// The manifest with its local manifests.
     WithLocalManifests,
+    /// The manifest without its local manifests.
     MainManifestOnly,
 }
 

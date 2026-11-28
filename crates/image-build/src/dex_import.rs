@@ -8,9 +8,12 @@ use std::rc::Rc;
 use byte_io::{Body, SourceError, VecBody, read_all};
 use dex_import::{DexImportError, installed_dex_import_jar};
 
+/// Why the installed jar of a dex import cannot be made.
 #[derive(Debug)]
 pub enum DexImportJarError {
+    /// The jar of the source cannot be read.
     Read(SourceError),
+    /// The installed jar cannot be made from it.
     Copy(DexImportError),
 }
 

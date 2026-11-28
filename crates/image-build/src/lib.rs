@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The build of a partition image from its free bytes and the files fetched for it by a release,
+//! byte for byte as the build of the ROM made it.
+
 #![forbid(unsafe_code)]
 
 mod app_import;
@@ -16,6 +19,7 @@ mod signed;
 mod stock;
 mod writer;
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::rc::Rc;
 
@@ -36,6 +40,7 @@ pub use crate::masked::{MaskedImage, mask_unfree_data};
 pub use crate::signed::{SignatureCutError, SignatureError};
 pub use crate::stock::StockFixupError;
 
+/// A file of the image whose bytes the build fills in, with the bytes fetched for it and its edit.
 pub struct FileToFill<'a> {
     path: &'a ImagePath,
     content: &'a Content,
@@ -74,6 +79,7 @@ impl<'a> FileToFill<'a> {
         })
     }
 
+    /// A file of the image whose bytes are `ours`, the file as the build made it, without an edit.
     #[must_use]
     pub fn from_our_copy(
         path: &'a ImagePath,
@@ -131,21 +137,26 @@ pub fn build_image_from(
     writer.finish()
 }
 
-/// Writes `image` from the byte at `start` on, as [`build_image_from`] does, with its free bytes, its
-/// fetched files and the delta files of its edits read from the files that `stored_file` finds by
-/// their SHA-256.
+/// Writes `image` from the byte at `start` on, as [`build_image_from`] does, from `files`: the files
+/// of [`BuiltImage::fetched_files`] opened, by their SHA-256.
 ///
 /// # Errors
 ///
-/// Fails with the error of `stored_file` when it finds no file, and otherwise as [`build_image`].
-pub fn build_stored_image<E>(
+/// Fails when `files` misses a file of the image, and otherwise as [`build_image`].
+pub fn build_stored_image(
     start: u64,
     image: &BuiltImage,
-    stored_file: impl Fn(&Sha256Digest) -> Result<Rc<dyn ByteSource>, E>,
+    files: &BTreeMap<Sha256Digest, Rc<dyn ByteSource>>,
     out: &mut dyn Write,
     on_progress: &mut dyn FnMut(u64),
-) -> Result<WrittenImage, StoredImageBuildError<E>> {
-    let files = image
+) -> Result<WrittenImage, StoredImageBuildError> {
+    let stored_file = |sha256: &Sha256Digest| {
+        files
+            .get(sha256)
+            .map(Rc::clone)
+            .ok_or(StoredImageBuildError::FileMissing { sha256: *sha256 })
+    };
+    let files_to_fill = image
         .unfree_files
         .iter()
         .map(|(path, content)| {
@@ -159,10 +170,13 @@ pub fn build_stored_image<E>(
                 },
             )
         })
-        .collect::<Result<Vec<_>, E>>()
-        .map_err(StoredImageBuildError::StoredFile)?;
-    let free_bytes =
-        stored_file(&image.free_bytes.sha256).map_err(StoredImageBuildError::StoredFile)?;
-    build_image_from(start, free_bytes, &files, out, on_progress)
-        .map_err(StoredImageBuildError::Build)
+        .collect::<Result<Vec<_>, _>>()?;
+    build_image_from(
+        start,
+        stored_file(&image.free_bytes.sha256)?,
+        &files_to_fill,
+        out,
+        on_progress,
+    )
+    .map_err(StoredImageBuildError::Build)
 }

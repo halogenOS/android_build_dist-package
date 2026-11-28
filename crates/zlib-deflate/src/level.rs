@@ -3,9 +3,12 @@
 // SPDX-License-Identifier: Zlib
 // Altered from deflate.c and trees.c of zlib 1.3.2: ported to Rust for the settings of signapk.
 
+/// The compression level of zlib whose settings the deflater uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
+    /// zlib level 6, its default.
     Six,
+    /// zlib level 9, its best compression.
     Nine,
 }
 

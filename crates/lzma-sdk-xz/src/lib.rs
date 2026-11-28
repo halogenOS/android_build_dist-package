@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! xz compression of an input into LZMA2 chunks with the dictionary of level 6.
+
 #![forbid(unsafe_code)]
 
 mod container;
@@ -23,9 +25,14 @@ use std::fmt;
 const LEVEL_6_DICT_SIZE: u32 = 1 << 26;
 const MIN_REDUCED_DICT_SIZE: u32 = 1 << 12;
 
+/// Why an input cannot be compressed into an xz stream.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CompressError {
-    InputTooLong { len: usize },
+    /// The input is longer than the match finder takes at once.
+    InputTooLong {
+        /// The number of bytes of the input.
+        len: usize,
+    },
 }
 
 impl fmt::Display for CompressError {

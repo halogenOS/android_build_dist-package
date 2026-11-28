@@ -10,9 +10,13 @@ use crate::spdx::{
 };
 use crate::{RepoManifest, SbomError};
 
+/// What an SBOM describes, and when and by which tool it was created.
 pub struct DocumentCreation<'a> {
+    /// The name of what the document describes, such as the release name of a build.
     pub described_name: &'a str,
+    /// When the document was created.
     pub created: Created,
+    /// The name of the tool that created the document.
     pub creator_tool: &'a str,
 }
 
@@ -21,10 +25,13 @@ pub struct DocumentCreation<'a> {
 pub struct RepositorySbom(Document);
 
 impl RepositorySbom {
+    /// The SBOM of the repositories of `manifest`, which marks each one missing from
+    /// `main_manifest` as placed by the local manifests.
+    ///
     /// # Errors
     ///
-    /// Fails when a project of either manifest has no remote that the manifest declares, or when
-    /// the fetch address of its remote uses no git transport that SPDX names.
+    /// Fails when a project of either manifest does not have a remote declared by the manifest, or
+    /// when the fetch address of its remote does not use a git transport listed by SPDX.
     pub fn new(
         manifest: &RepoManifest,
         main_manifest: &RepoManifest,

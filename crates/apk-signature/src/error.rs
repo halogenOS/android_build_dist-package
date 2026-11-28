@@ -5,9 +5,12 @@ use std::fmt::{self, Display, Formatter};
 
 use zip::result::ZipError;
 
+/// Why a file is not a signed APK.
 #[derive(Debug)]
 pub enum NotSigned {
+    /// The file is not a zip archive that the zip crate reads.
     NotAZip(ZipError),
+    /// The archive has neither a signature file nor an APK signing block.
     NoSignature,
 }
 
@@ -32,11 +35,23 @@ impl Error for NotSigned {
     }
 }
 
+/// Why the bytes written by the signer cannot be split off from a signed APK.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Refusal {
+    /// Two entries of the archive have the same name.
     DuplicateNames,
-    RecordAfterSignature { name: String },
-    OffsetPastEnd { offset: u64, len: usize },
+    /// An entry other than a signature file starts at or after the first signature file.
+    RecordAfterSignature {
+        /// The name of the entry.
+        name: String,
+    },
+    /// The first signature file starts past the end of the APK.
+    OffsetPastEnd {
+        /// Where the first signature file starts, in bytes.
+        offset: u64,
+        /// The length of the APK in bytes.
+        len: usize,
+    },
 }
 
 impl Display for Refusal {
@@ -57,9 +72,12 @@ impl Display for Refusal {
 
 impl Error for Refusal {}
 
+/// Why [`split_signature`](crate::split_signature) fails.
 #[derive(Debug)]
 pub enum SplitError {
+    /// The file is not a signed APK.
     NotSigned(NotSigned),
+    /// The APK is signed, but the bytes written by the signer cannot be split off.
     Refused(Refusal),
 }
 

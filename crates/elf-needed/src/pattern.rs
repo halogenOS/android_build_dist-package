@@ -123,11 +123,13 @@ impl BinaryRegexReplace {
         })
     }
 
+    /// The pattern as written.
     #[must_use]
     pub fn pattern(&self) -> &str {
         &self.pattern
     }
 
+    /// The replacement as written.
     #[must_use]
     pub fn replacement(&self) -> &str {
         &self.replacement

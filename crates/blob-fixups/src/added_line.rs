@@ -30,6 +30,7 @@ const PYTHON_LINE_BOUNDARIES: [char; 10] = [
 pub struct TextLine(String);
 
 impl TextLine {
+    /// The line as text.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -53,6 +54,7 @@ impl TextLine {
     }
 }
 
+/// Text that is not a [`TextLine`]: empty, or with a line boundary.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvalidTextLine(pub String);
 

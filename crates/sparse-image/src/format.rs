@@ -14,11 +14,16 @@ const MAJOR_VERSION: u16 = 1;
 const MINOR_VERSION: u16 = 0;
 const UNCHECKED_IMAGE_CHECKSUM: u32 = 0;
 
+/// The type of a chunk of a sparse image, which sets what its data contains.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChunkType {
+    /// The data is the bytes of the blocks.
     Raw,
+    /// The data is 4 bytes that repeat through the blocks.
     Fill,
+    /// The chunk has no data. Its blocks leave unchanged what the partition has.
     DontCare,
+    /// The data is the CRC-32 of the image so far.
     Crc32,
 }
 
@@ -54,13 +59,18 @@ impl ChunkType {
     }
 }
 
+/// The block length and counts declared by the file header of a sparse image.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SparseLayout {
+    /// The number of bytes of a block.
     pub block_len: u32,
+    /// The number of blocks of the raw image.
     pub total_blocks: u32,
+    /// The number of chunks of the sparse image.
     pub total_chunks: u32,
 }
 
+/// The header at the start of a sparse image.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FileHeader {
     pub(crate) header_len: u16,
@@ -71,6 +81,8 @@ pub struct FileHeader {
 }
 
 impl FileHeader {
+    /// The header of a sparse image of `layout`, with headers of the lengths of version 1.0 and
+    /// without a checksum of the image.
     #[must_use]
     pub fn new(layout: SparseLayout) -> Self {
         Self {
@@ -108,6 +120,7 @@ impl FileHeader {
         bytes.starts_with(&MAGIC.to_le_bytes())
     }
 
+    /// The header as it is stored at the start of the image.
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         [
@@ -153,10 +166,14 @@ impl FileHeader {
     }
 }
 
+/// The header of a chunk of a sparse image.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ChunkHeader {
+    /// The type of the chunk.
     pub kind: ChunkType,
+    /// The number of blocks of the raw image represented by the chunk.
     pub blocks: u32,
+    /// The number of bytes of the chunk, its header included.
     pub total_len: u32,
 }
 
@@ -173,6 +190,7 @@ impl ChunkHeader {
         })
     }
 
+    /// The header as it is stored before the data of its chunk.
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         [

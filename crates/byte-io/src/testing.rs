@@ -5,12 +5,14 @@ use std::ops::Range;
 
 use crate::{ByteSource, MemorySource, SourceError, to_len};
 
+/// A source in memory that records the range of each read.
 pub struct RecordingSource {
     image: MemorySource,
     reads: RefCell<Vec<Range<u64>>>,
 }
 
 impl RecordingSource {
+    /// A source of `bytes` that has not recorded a read yet.
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
         Self {
@@ -19,11 +21,13 @@ impl RecordingSource {
         }
     }
 
+    /// The ranges of the reads so far, in the order of the reads.
     #[must_use]
     pub fn reads(&self) -> Vec<Range<u64>> {
         self.reads.borrow().clone()
     }
 
+    /// The number of bytes of all reads so far, a byte read twice counted twice.
     #[must_use]
     pub fn bytes_read(&self) -> u64 {
         self.reads
@@ -33,11 +37,14 @@ impl RecordingSource {
             .sum()
     }
 
+    /// The number of reads so far.
     #[must_use]
     pub fn read_count(&self) -> usize {
         self.reads.borrow().len()
     }
 
+    /// The number of bytes of `range` covered by the reads from index `first` on, each byte counted
+    /// once.
     #[must_use]
     pub fn bytes_read_of(&self, range: &Range<u64>, first: usize) -> u64 {
         let mut parts: Vec<Range<u64>> = self.reads.borrow()[first..]
@@ -76,15 +83,19 @@ impl ByteSource for RecordingSource {
     }
 }
 
+/// The name of the host error of a read failed by a [`FailingSource`].
 pub const FAILURE_NAME: &str = "NotReadableError";
+/// The message of the host error of a read failed by a [`FailingSource`].
 pub const FAILURE_MESSAGE: &str = "the test made this read fail";
 
+/// A source in memory whose reads of a chosen range fail with a host error.
 pub struct FailingSource {
     image: MemorySource,
     failing: RefCell<Option<Range<u64>>>,
 }
 
 impl FailingSource {
+    /// A source of `bytes` whose reads all succeed until [`Self::fail_reads_of`].
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
         Self {
@@ -93,6 +104,7 @@ impl FailingSource {
         }
     }
 
+    /// Makes every later read that reads `range` fail.
     pub fn fail_reads_of(&self, range: Range<u64>) {
         *self.failing.borrow_mut() = Some(range);
     }

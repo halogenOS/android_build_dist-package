@@ -6,14 +6,20 @@ use crate::MetadataError;
 
 macro_rules! capabilities {
     ($($variant:ident = $number:literal, $name:literal;)+) => {
+        /// A Linux capability that a file can grant, as `linux/capability.h` numbers it.
         #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
         pub enum Capability {
-            $($variant,)+
+            $(
+                #[doc = concat!("`CAP_", $name, "`.")]
+                $variant,
+            )+
         }
 
         impl Capability {
+            /// Every capability, in the order of their numbers.
             pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
 
+            /// The name of the capability without its `CAP_` prefix, such as `CHOWN`.
             #[must_use]
             pub const fn name(self) -> &'static str {
                 match self {
@@ -21,6 +27,7 @@ macro_rules! capabilities {
                 }
             }
 
+            /// The number of the capability, which is the index of its bit in a capability set.
             #[must_use]
             pub const fn number(self) -> u8 {
                 match self {
@@ -106,6 +113,7 @@ impl FromStr for Capability {
     }
 }
 
+/// A set of Linux capabilities granted by a file, as the bits of their numbers.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct CapabilitySet(u64);
 
@@ -139,16 +147,19 @@ impl CapabilitySet {
         }
     }
 
+    /// The set as a mask with the bit of each capability set.
     #[must_use]
     pub const fn bits(self) -> u64 {
         self.0
     }
 
+    /// Whether the set is empty.
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }
 
+    /// Whether `capability` is in the set.
     #[must_use]
     pub const fn contains(self, capability: Capability) -> bool {
         self.0 & capability.mask() != 0
@@ -171,6 +182,7 @@ impl CapabilitySet {
         Ok(set)
     }
 
+    /// The capabilities of the set, in the order of their numbers.
     pub fn iter(self) -> impl Iterator<Item = Capability> {
         Capability::ALL
             .iter()
@@ -178,10 +190,13 @@ impl CapabilitySet {
             .filter(move |capability| self.contains(*capability))
     }
 
+    /// The names of the capabilities of the set, in the order of their numbers.
     pub fn names(self) -> impl Iterator<Item = &'static str> {
         self.iter().map(Capability::name)
     }
 
+    /// The value of the `security.capability` attribute that grants the set: revision 2, effective,
+    /// with the set as permitted and nothing inheritable.
     #[must_use]
     pub fn to_xattr_value(self) -> [u8; XATTR_CAPS_SZ_2] {
         let bits = self.0.to_le_bytes();

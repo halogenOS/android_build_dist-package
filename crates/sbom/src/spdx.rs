@@ -96,8 +96,10 @@ impl Serialize for Created {
     }
 }
 
+/// A time that lies outside the years 0 to 9999 written by SPDX.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CreatedOutsideSpdxYears {
+    /// The time in seconds after 1970.
     pub seconds: i64,
 }
 
@@ -143,8 +145,8 @@ impl SpdxId {
         Self(format!("{ID_PREFIX}{DOCUMENT_ID_NAME}"))
     }
 
-    /// Writes `/` as `-`, keeps letters and digits, and writes every other byte as `.` and two
-    /// hexadecimal digits, so that two paths never get the same identifier.
+    /// Writes `/` as `-`, leaves letters and digits as they are, and writes every other byte as `.`
+    /// and two hexadecimal digits, so that two paths never get the same identifier.
     pub fn from_path(path: &str) -> Self {
         let escaped: String = path
             .bytes()
@@ -178,7 +180,7 @@ pub(crate) struct Package {
 }
 
 /// Section 7.21, a reference from a package to information outside the document. The category
-/// `OTHER` takes a type that the creator of the document names, and a locator without spaces
+/// `OTHER` takes a type named by the creator of the document, and a locator without spaces
 /// (section F.5).
 #[derive(Debug)]
 pub(crate) enum ExternalRef {
@@ -232,7 +234,7 @@ impl Serialize for DownloadLocation {
     }
 }
 
-/// Section 7.7, the transports that SPDX names for git.
+/// Section 7.7, the transports listed by SPDX for git.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum GitTransport {
     Git,

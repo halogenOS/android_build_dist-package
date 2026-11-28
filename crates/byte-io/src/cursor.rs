@@ -5,12 +5,14 @@ use std::rc::Rc;
 
 use crate::{BodyReader, ByteSource, SourceError, clamp_len, to_len};
 
+/// A reader of a source that moves forward from its first byte and can seek to any offset.
 pub struct SourceCursor {
     source: Rc<dyn ByteSource>,
     position: u64,
 }
 
 impl SourceCursor {
+    /// A cursor at the first byte of `source`.
     #[must_use]
     pub fn new(source: Rc<dyn ByteSource>) -> Self {
         Self {

@@ -12,6 +12,8 @@ use sha256::Sha256Digest;
 
 use crate::{CopyFileError, OpenedPartition, PackageError, PartitionFile, StockPackage};
 
+/// A regular file of a partition of a stock package, with the ranges of the package that contain
+/// its bytes.
 pub struct PackageFile {
     partition: String,
     file: PartitionFile,
@@ -19,12 +21,14 @@ pub struct PackageFile {
 }
 
 impl PackageFile {
+    /// The ranges of the package that contain the payload data of the bytes of the file.
     #[must_use]
     pub fn package_ranges(&self) -> &[Range<u64>] {
         &self.package_ranges
     }
 }
 
+/// A stock OTA package opened to find and copy the files of its partitions.
 pub struct PackageFiles {
     package: StockPackage,
     partitions: BTreeMap<String, OpenedPartition>,
@@ -46,8 +50,8 @@ impl PackageFiles {
         })
     }
 
-    /// The file `path` of the partition `partition`, with the ranges of the package that hold the
-    /// payload data of its bytes. A copy of the file reads those ranges and the bytes that this
+    /// The file `path` of the partition `partition`, with the ranges of the package that contain
+    /// the payload data of its bytes. A copy of the file reads those ranges and the bytes that this
     /// lookup read.
     ///
     /// # Errors

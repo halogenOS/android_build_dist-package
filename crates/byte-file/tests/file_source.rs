@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The reading of a file at any offset.
+
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;

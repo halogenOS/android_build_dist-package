@@ -9,6 +9,7 @@ use byte_io::{ByteSource, SourceError, clamp_len, to_len};
 use crate::places::find_places;
 use crate::{FileToFill, ImageBuildError};
 
+/// An image read with zeros in place of the stored bytes of its unfree files.
 pub struct MaskedImage {
     image: Rc<dyn ByteSource>,
     unfree: Vec<Range<u64>>,

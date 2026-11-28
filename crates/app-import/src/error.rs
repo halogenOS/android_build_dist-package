@@ -5,14 +5,21 @@ use std::error::Error;
 use std::fmt;
 use zip_records::{EntryContentsError, ZipReadError};
 
+/// Why the entries written by signapk for an APK cannot be made.
 #[derive(Debug)]
 pub enum AppImportError {
+    /// The central directory of the APK cannot be read.
     Read(ZipReadError),
+    /// The file of an entry cannot be read.
     Contents {
+        /// The name of the entry.
         name: String,
+        /// Why the file cannot be read.
         source: EntryContentsError,
     },
+    /// An entry needs ZIP64 records once deflated again.
     Zip64 {
+        /// The name of the entry.
         name: String,
     },
 }

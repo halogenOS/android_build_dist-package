@@ -8,15 +8,25 @@ use std::{fmt, io};
 
 use sevenz_rust2::EncoderMethod;
 
+/// Why an image archive cannot be opened, or an image cannot be extracted
+/// from it.
 #[derive(Debug)]
 pub enum ArchiveError {
     /// The parts are not a 7z archive whose header can be read.
     Open(sevenz_rust2::Error),
     /// The block of the image of the partition uses a coder, given by its
     /// method ID, unsupported by the reader.
-    CoderUndecodable { partition: String, coder: Vec<u8> },
+    CoderUndecodable {
+        /// The partition of the image.
+        partition: String,
+        /// The method ID of the coder.
+        coder: Vec<u8>,
+    },
     /// The archive does not contain an image of the partition with data.
-    ImageMissing { partition: String },
+    ImageMissing {
+        /// The partition of the image.
+        partition: String,
+    },
     /// A part of the archive cannot be read.
     Read(io::Error),
     /// The decoded data of an entry is damaged, or does not match its
@@ -26,18 +36,27 @@ pub enum ArchiveError {
     Write(io::Error),
     /// The LZMA2 stream of a block does not have a chunk header at `offset`
     /// in the archive, where the chunk before it ends.
-    ChunkHeader { offset: u64 },
+    ChunkHeader {
+        /// Where the chunk header is missing in the archive, in bytes.
+        offset: u64,
+    },
     /// The image decoded from a decoder start has another CRC32 than the
     /// one that the archive lists.
     ImageDiffers {
+        /// The partition of the image.
         partition: String,
+        /// The CRC32 that the archive lists.
         listed: u64,
+        /// The CRC32 of the decoded image.
         found: u32,
     },
     /// The reset of the dictionary from which the image decodes is unknown:
     /// the search read the whole block of the image without finding one, or the
     /// walked starts handed in begin after the start of the image.
-    NoDecoderStart { partition: String },
+    NoDecoderStart {
+        /// The partition of the image.
+        partition: String,
+    },
 }
 
 impl fmt::Display for ArchiveError {

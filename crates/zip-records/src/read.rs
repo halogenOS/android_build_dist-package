@@ -11,43 +11,84 @@ use crate::{
 const CENTRAL_LENGTHS_AT: usize = 28;
 const CENTRAL_LOCAL_OFFSET_AT: usize = 42;
 
+/// An entry of a zip archive: the fields of its central header and its data.
 pub struct CentralEntry<'a> {
+    /// The version of the specification and the system of the tool that wrote the entry ("version
+    /// made by").
     pub creator_version: u16,
+    /// The version of the specification needed by a reader to read the entry ("version needed to
+    /// extract").
     pub reader_version: u16,
+    /// The general purpose bit flags of the entry.
     pub flags: u16,
+    /// The compression method of the data, such as [`STORED`](crate::STORED) or
+    /// [`DEFLATED`](crate::DEFLATED).
     pub method: u16,
+    /// The time of the last change of the file, in the MS-DOS form.
     pub modified_time: u16,
+    /// The date of the last change of the file, in the MS-DOS form.
     pub modified_date: u16,
+    /// The CRC-32 of the file.
     pub crc32: u32,
+    /// The number of bytes of the data as stored.
     pub compressed_size: u32,
+    /// The number of bytes of the file.
     pub uncompressed_size: u32,
+    /// The bytes of the name of the file.
     pub name: &'a [u8],
+    /// The length of the name declared by the header.
     pub name_len: u16,
+    /// The bytes of the extra field.
     pub extra: &'a [u8],
+    /// The bytes of the comment of the entry.
     pub comment: &'a [u8],
+    /// The length of the comment declared by the header.
     pub comment_len: u16,
+    /// The external attributes of the file, which contain its Unix mode in their upper 16 bits when
+    /// a Unix tool wrote it.
     pub external_attributes: u32,
+    /// The data of the entry as it is stored, compressed or not.
     pub data: &'a [u8],
 }
 
 /// The fields of the header of an entry of a central directory, which tell how the data of the
 /// entry is stored and where its local header lies.
 pub struct CentralHeader<'a> {
+    /// The version of the specification and the system of the tool that wrote the entry ("version
+    /// made by").
     pub creator_version: u16,
+    /// The version of the specification needed by a reader to read the entry ("version needed to
+    /// extract").
     pub reader_version: u16,
+    /// The general purpose bit flags of the entry.
     pub flags: u16,
+    /// The compression method of the data, such as [`STORED`](crate::STORED) or
+    /// [`DEFLATED`](crate::DEFLATED).
     pub method: u16,
+    /// The time of the last change of the file, in the MS-DOS form.
     pub modified_time: u16,
+    /// The date of the last change of the file, in the MS-DOS form.
     pub modified_date: u16,
+    /// The CRC-32 of the file.
     pub crc32: u32,
+    /// The number of bytes of the data as stored.
     pub compressed_size: u32,
+    /// The number of bytes of the file.
     pub uncompressed_size: u32,
+    /// The bytes of the name of the file.
     pub name: &'a [u8],
+    /// The length of the name declared by the header.
     pub name_len: u16,
+    /// The bytes of the extra field.
     pub extra: &'a [u8],
+    /// The bytes of the comment of the entry.
     pub comment: &'a [u8],
+    /// The length of the comment declared by the header.
     pub comment_len: u16,
+    /// The external attributes of the file, which contain its Unix mode in their upper 16 bits when
+    /// a Unix tool wrote it.
     pub external_attributes: u32,
+    /// The offset of the local header of the entry from the start of the archive.
     pub local_offset: u32,
 }
 
@@ -77,16 +118,21 @@ impl<'a> CentralHeader<'a> {
 }
 
 impl CentralEntry<'_> {
+    /// The name of the file, with bytes that are not UTF-8 replaced.
     #[must_use]
     pub fn display_name(&self) -> String {
         String::from_utf8_lossy(self.name).into_owned()
     }
 }
 
+/// Why the records of a zip archive cannot be read.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ZipReadError {
+    /// The archive does not have an end record of a central directory.
     NoEndRecord,
+    /// A header or the data of an entry lies past the end of the archive.
     Truncated,
+    /// The archive needs ZIP64 records, which this reader does not read.
     Zip64,
 }
 
@@ -108,7 +154,9 @@ impl std::error::Error for ZipReadError {}
 
 /// An entry of a central directory, with the bytes of its name, extra field and comment.
 pub struct DirectoryEntry<'a> {
+    /// The bytes of the central header of the entry, with its name, extra field and comment.
     pub bytes: &'a [u8],
+    /// The offset of the local header of the entry from the start of the archive.
     pub local_offset: u32,
 }
 
@@ -124,10 +172,13 @@ impl<'a> DirectoryEntry<'a> {
     }
 }
 
+/// The central directory of a zip archive and the comment of its end record.
 pub struct CentralDirectory<'a> {
     /// The bytes of the tail that come before the central directory.
     pub bytes_before: &'a [u8],
+    /// The entries of the directory, in its order.
     pub entries: Vec<DirectoryEntry<'a>>,
+    /// The comment of the end record.
     pub comment: &'a [u8],
 }
 

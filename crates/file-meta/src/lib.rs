@@ -1,9 +1,13 @@
+//! The metadata of a file in a partition image: its mode, user, group, `SELinux` label and
+//! capabilities, and their extended attributes.
+
 #![forbid(unsafe_code)]
 
 mod capability;
 mod error;
 mod mode;
 mod selinux;
+/// Metadata of files for tests.
 #[cfg(feature = "testing")]
 pub mod testing;
 mod xattr;
@@ -14,17 +18,24 @@ pub use mode::Mode;
 pub use selinux::{NulPolicy, SelinuxLabel};
 pub use xattr::{XATTR_INDEX_SECURITY, Xattr};
 
+/// The metadata of a file stored in a partition image.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Metadata {
+    /// The permission bits.
     pub mode: Mode,
+    /// The id of the owning user.
     pub uid: u32,
+    /// The id of the owning group.
     pub gid: u32,
+    /// The `SELinux` label, none when the file does not have one.
     pub selinux: Option<SelinuxLabel>,
+    /// The capabilities granted by the file, empty when it does not grant any.
     pub capabilities: CapabilitySet,
 }
 
 impl Metadata {
-    /// The metadata of a file from the mode, the owner and the extended attributes of its inode.
+    /// The metadata of a file from the mode, the user, the group and the extended attributes of its
+    /// inode.
     ///
     /// # Errors
     ///
@@ -60,6 +71,9 @@ impl Metadata {
         })
     }
 
+    /// The extended attributes that store the label and the capabilities of the file, with the
+    /// label ending in a NUL or not as set by `nul`. Only a label or a set of capabilities present
+    /// on the file gets an attribute.
     pub fn xattrs(&self, nul: NulPolicy) -> impl Iterator<Item = (Xattr, Vec<u8>)> {
         let selinux = self
             .selinux

@@ -24,6 +24,8 @@ pub(crate) const FOOTER_LEN: usize = 6;
 pub(crate) const FOOTER_MARK: [u8; 2] = [0xff, 0xff];
 const COMMENT_START: &[u8] = b"signed by SignApk\0";
 
+/// A signed OTA package in three parts: the bytes before the operation data of its payload, the
+/// operation data that the caller adds chunk by chunk, and the bytes after it.
 pub struct OtaPackage<'a> {
     head: Vec<u8>,
     payload_tail: Vec<u8>,
@@ -131,6 +133,7 @@ impl<'a> OtaPackage<'a> {
         })
     }
 
+    /// The bytes of the package before the operation data of its payload.
     #[must_use]
     pub fn head(&self) -> &[u8] {
         &self.head
@@ -151,6 +154,8 @@ impl<'a> OtaPackage<'a> {
         self.payload_digest.update(data);
     }
 
+    /// The bytes of the package after the operation data of its payload. They contain the digest
+    /// of the data added with `take_data`, so they are taken once the data of every chunk is added.
     #[must_use]
     pub fn tail(mut self) -> Vec<u8> {
         self.payload_digest.update(&self.payload_tail);
@@ -245,6 +250,8 @@ pub(crate) fn write_framed_on_threads<F>(
     Ok(frame)
 }
 
+/// The names of the entries of the OTA package of `facts`, in the order in which they lie in the
+/// package.
 #[must_use]
 pub fn package_entries(facts: &PackageFacts) -> Vec<&'static str> {
     let shapes: Vec<EntryShape> = [METADATA_ENTRY, METADATA_PROTO_ENTRY]

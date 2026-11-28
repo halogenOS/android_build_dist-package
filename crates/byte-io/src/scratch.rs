@@ -2,6 +2,7 @@
 
 use std::num::NonZeroUsize;
 
+/// A buffer for reading pieces of a body, allocated once and used for every piece.
 #[derive(Debug)]
 pub struct Scratch {
     bytes: Box<[u8]>,
@@ -9,6 +10,7 @@ pub struct Scratch {
 }
 
 impl Scratch {
+    /// A buffer of `len` bytes.
     #[must_use]
     pub fn new(len: NonZeroUsize) -> Self {
         Self {
@@ -17,6 +19,7 @@ impl Scratch {
         }
     }
 
+    /// The number of bytes of the buffer.
     #[must_use]
     pub fn len(&self) -> NonZeroUsize {
         self.len

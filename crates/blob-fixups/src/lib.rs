@@ -29,11 +29,22 @@ pub use text_regex::UnsupportedTextRegex;
 #[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Fixup {
     /// `replace_needed(from, to)`: the needed library `from` becomes `to`.
-    ReplaceNeeded { from: LibraryName, to: LibraryName },
+    ReplaceNeeded {
+        /// The needed library that is replaced.
+        from: LibraryName,
+        /// The library that replaces it.
+        to: LibraryName,
+    },
     /// `add_needed(library)`: the file needs `library` too.
-    AddNeeded { library: LibraryName },
+    AddNeeded {
+        /// The library also needed by the file.
+        library: LibraryName,
+    },
     /// `FIX_SONAME`: the soname of the file becomes `soname`.
-    SetSoname { soname: LibraryName },
+    SetSoname {
+        /// The new soname of the file.
+        soname: LibraryName,
+    },
     /// `binary_regex_replace(pattern, replacement)`: every match of the
     /// Python regular expression `pattern` in the bytes of the file becomes
     /// `replacement`.
@@ -44,7 +55,10 @@ pub enum Fixup {
     RegexReplace(TextRegexReplacement),
     /// `add_line_if_missing(line)`: `line` is added at the end of the text of
     /// the file unless one of its lines is `line`.
-    AddLineIfMissing { line: TextLine },
+    AddLineIfMissing {
+        /// The line that is added.
+        line: TextLine,
+    },
 }
 
 impl Fixup {
@@ -121,7 +135,9 @@ impl From<ElfError> for FixupError {
 ///
 /// Fails where extract-utils would fail on the file.
 pub fn make_fixups(file: Vec<u8>, fixups: &[Fixup]) -> Result<Vec<u8>, FixupError> {
-    fixups.iter().try_fold(file, |file, fixup| fixup.make(&file))
+    fixups
+        .iter()
+        .try_fold(file, |file, fixup| fixup.make(&file))
 }
 
 /// The name of a library, not empty and without a NUL.
@@ -131,12 +147,14 @@ pub fn make_fixups(file: Vec<u8>, fixups: &[Fixup]) -> Result<Vec<u8>, FixupErro
 pub struct LibraryName(String);
 
 impl LibraryName {
+    /// The name as text.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
+/// Text that is not a [`LibraryName`]: empty, or with a NUL.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvalidLibraryName(pub String);
 
@@ -181,7 +199,11 @@ impl From<LibraryName> for String {
 /// The pattern and the replacement of a `binary_regex_replace`, read as
 /// Python reads them.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type = "RegexReplacementText"))]
+#[cfg_attr(
+    feature = "tsify",
+    derive(tsify::Tsify),
+    tsify(type = "RegexReplacementText")
+)]
 #[serde(try_from = "RegexReplacementText", into = "RegexReplacementText")]
 pub struct RegexReplacement(BinaryRegexReplace);
 
@@ -223,7 +245,11 @@ impl From<RegexReplacement> for RegexReplacementText {
 /// The pattern and the replacement of a `regex_replace`, read as Python
 /// reads them.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type = "RegexReplacementText"))]
+#[cfg_attr(
+    feature = "tsify",
+    derive(tsify::Tsify),
+    tsify(type = "RegexReplacementText")
+)]
 #[serde(try_from = "RegexReplacementText", into = "RegexReplacementText")]
 pub struct TextRegexReplacement(TextRegexReplace);
 

@@ -9,9 +9,12 @@ use byte_io::{Body, BodyPass, BodyReader, READ_PIECE_LEN, Scratch, SourceError, 
 use release::ApkSignature;
 use zip_records::{ZipReadError, end_record, read_central_directory, read_directory_entries};
 
+/// Why the signature cannot be added to an APK.
 #[derive(Debug)]
 pub enum SignatureError {
+    /// The entries of the central directory of the signed APK cannot be read.
     DirectoryEntries(ZipReadError),
+    /// The signed APK needs ZIP64 records.
     Zip64,
 }
 
@@ -36,10 +39,14 @@ impl Error for SignatureError {
     }
 }
 
+/// Why the signature of an APK cannot be added again.
 #[derive(Debug)]
 pub enum SignatureCutError {
+    /// The APK of the source cannot be read.
     Read(SourceError),
+    /// The central directory of the APK of the source cannot be read.
     StockDirectory(ZipReadError),
+    /// The signature cannot be added to the APK.
     Signature(SignatureError),
 }
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The time a file is open while it is read.
+
 use std::fs;
 use std::path::PathBuf;
 

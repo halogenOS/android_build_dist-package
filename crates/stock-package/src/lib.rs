@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Full stock OTA packages read in place: the images of their partitions decoded from the payload,
+//! and the files of those images, with the ranges of the package that contain them.
+
 #![forbid(unsafe_code)]
 
 mod archive;
@@ -9,6 +12,7 @@ mod files;
 mod operation;
 mod package_files;
 mod partition;
+/// A small stock OTA package with one EROFS partition, for tests.
 #[cfg(feature = "testing")]
 pub mod testing;
 #[cfg(test)]

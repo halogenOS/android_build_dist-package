@@ -33,6 +33,8 @@ impl ReleaseParts {
             && product_requirements.all(|requirement| requirement.accepts(product))
     }
 
+    /// The requirements, other than those on the product, that apply to a phone whose product is
+    /// `product`.
     pub fn requirements_on<'a>(
         &'a self,
         product: &'a str,
@@ -43,22 +45,32 @@ impl ReleaseParts {
     }
 }
 
-/// The model of a phone stays the same through every install. Its firmware changes with an
+/// The model of a phone is the same through every install. Its firmware changes with an
 /// update of the stock firmware.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PhoneFact {
+    /// The model of the phone.
     Model,
+    /// The stock firmware on the phone.
     Firmware,
 }
 
+/// A variable reported by a phone to fastboot, which a release can require, named as in
+/// android-info.txt.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum RequiredVariable {
+    /// The product of the phone.
     Product,
+    /// The version of the bootloader.
     VersionBootloader,
+    /// The version of the baseband firmware.
     VersionBaseband,
+    /// The hardware variant of the phone.
     Variant,
+    /// Whether the partition has an A and a B slot.
     HasSlot(PhonePartitionName),
+    /// The type of the file system on the partition.
     PartitionType(PhonePartitionName),
 }
 
@@ -70,6 +82,7 @@ impl RequiredVariable {
         Self::Variant,
     ];
 
+    /// The fact of the phone to which the value of this variable belongs.
     #[must_use]
     pub fn identifies(&self) -> PhoneFact {
         match self {
@@ -101,9 +114,12 @@ impl fmt::Display for RequiredVariable {
     }
 }
 
+/// Why a name is not a [`RequiredVariable`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InvalidVariable {
+    /// The name is none of the variables.
     Unknown(String),
+    /// The partition after `has-slot:` or `partition-type:` is not a valid partition name.
     Partition(InvalidText),
 }
 
@@ -169,11 +185,14 @@ impl From<RequiredVariable> for String {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum RequiredValue {
+    /// Met only by this value.
     Exact(String),
+    /// Met by every value that starts with this text.
     Prefix(String),
 }
 
 impl RequiredValue {
+    /// Whether `reported`, the value reported by the phone, meets this value.
     #[must_use]
     pub fn matches(&self, reported: &str) -> bool {
         match self {
@@ -229,13 +248,17 @@ impl From<RequiredValue> for String {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Requirement {
+    /// The product to which the requirement is limited, or `None` where it applies to every phone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub for_product: Option<ProductName>,
+    /// The variable reported by the phone.
     pub variable: RequiredVariable,
+    /// The values of which the reported value must meet one.
     pub values: Vec<RequiredValue>,
 }
 
 impl Requirement {
+    /// Whether `reported` meets one of the values.
     #[must_use]
     pub fn accepts(&self, reported: &str) -> bool {
         self.values.iter().any(|value| value.matches(reported))

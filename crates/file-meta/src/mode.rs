@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::MetadataError;
 
+/// The permission bits of a file, at most `0o7777`, written as four octal digits such as `0755`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Mode(u16);
@@ -25,11 +26,13 @@ impl Mode {
         }
     }
 
+    /// The permission bits of `inode_mode`, without its file type.
     #[must_use]
     pub const fn from_inode_mode(inode_mode: u16) -> Self {
         Self(inode_mode & Self::PERMISSION_MASK)
     }
 
+    /// The permission bits as a number.
     #[must_use]
     pub const fn bits(self) -> u16 {
         self.0

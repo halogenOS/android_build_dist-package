@@ -12,11 +12,13 @@ use sha256::{RunningDigest, Sha256Digest};
 
 use crate::{CopyFileError, PackageError};
 
+/// A regular file of the image of a partition, found by its path.
 pub struct PartitionFile {
     path: String,
     file: ImageFile,
 }
 
+/// The image of a partition opened to find and copy its files.
 pub struct PartitionFiles {
     partition: String,
     files: ImageFiles,

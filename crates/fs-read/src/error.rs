@@ -9,10 +9,15 @@ use lamfold::FoldError;
 use crate::Format;
 use crate::erofs_compressed::PclusterAlgorithm;
 
+/// The first bytes of an image that is neither EROFS nor ext4, at the places of their magic
+/// numbers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnknownMagic {
+    /// The first 4 bytes of the image.
     pub head: Option<[u8; 4]>,
+    /// The little-endian `u32` at byte 1024, where EROFS has its magic number.
     pub at_1024: Option<u32>,
+    /// The little-endian `u16` at byte 1080, where ext4 has its magic number.
     pub at_1080: Option<u16>,
 }
 
@@ -35,29 +40,82 @@ impl fmt::Display for UnknownMagic {
     }
 }
 
+/// What is wrong with a partition image that breaks its format.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Corruption {
+    /// A structure extends past the end of the image or of its block.
     StructureReachesPastEnd,
+    /// An offset computed from the image overflows.
     OffsetOverflows,
+    /// A size in the image does not fit in memory.
     SizeDoesNotFit,
-    DirectoryLoop { inode: u64 },
-    BlockSizeTooLarge { log_block_size: u32 },
+    /// A directory entry leads back to a directory already listed by the walk.
+    DirectoryLoop {
+        /// The inode number of the directory.
+        inode: u64,
+    },
+    /// The ext4 block size is above 64 KiB.
+    BlockSizeTooLarge {
+        /// The block size field: the block size is 1024 shifted left by it.
+        log_block_size: u32,
+    },
+    /// A block group of ext4 does not have inodes.
     NoInodesInBlockGroup,
-    InodeSize { size: usize },
-    DescriptorSize { size: usize },
+    /// The ext4 inode size is outside 128 bytes up to one block.
+    InodeSize {
+        /// The inode size.
+        size: usize,
+    },
+    /// The ext4 group descriptor size is below 32 bytes.
+    DescriptorSize {
+        /// The group descriptor size.
+        size: usize,
+    },
+    /// A directory entry has the inode number 0.
     InodeNumberZero,
-    InodeNumberPastCount { number: u32, count: u32 },
-    InodeExtraSize { size: usize },
+    /// An inode number is above the inode count of the image.
+    InodeNumberPastCount {
+        /// The inode number.
+        number: u32,
+        /// The inode count.
+        count: u32,
+    },
+    /// The extra size of an ext4 inode is not a multiple of 4 or extends past the inode.
+    InodeExtraSize {
+        /// The extra size.
+        size: usize,
+    },
+    /// An extended attribute block does not start with its magic number.
     XattrBlockMagic,
+    /// A directory entry has a length that does not fit its block.
     DirectoryEntryLength,
-    ExtentTreeDepth { depth: u16 },
+    /// An ext4 extent tree is deeper than 5 levels.
+    ExtentTreeDepth {
+        /// The depth of the tree.
+        depth: u16,
+    },
+    /// A node of an ext4 extent tree has the wrong magic number or the wrong depth.
     ExtentNodeHeader,
-    InlineFileLargerThanInode { size: u64 },
-    BlockSizeBits { bits: u8 },
+    /// An ext4 file stored in its inode is larger than the bytes that its inode stores.
+    InlineFileLargerThanInode {
+        /// The size of the file.
+        size: u64,
+    },
+    /// The EROFS block size is outside 512 bytes up to 64 KiB.
+    BlockSizeBits {
+        /// The block size field: the block size is 1 shifted left by it.
+        bits: u8,
+    },
+    /// An EROFS inode lists more shared attributes than fit its attribute area.
     SharedAttributesPastArea,
+    /// The physical clusters of a compressed file do not follow each other.
     PclustersNotInOrder,
+    /// The physical clusters of a compressed file end before its size.
     PclustersEndBeforeFileSize,
+    /// A physical cluster does not decode to the bytes given by its index.
     PclusterDoesNotDecode,
+    /// A compressed file is read again after a read of it failed, which the reader does not
+    /// continue.
     ReadAfterFailure,
 }
 
@@ -130,18 +188,42 @@ impl fmt::Display for Corruption {
     }
 }
 
+/// A layout allowed by the format and unsupported by this reader.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UnsupportedLayout {
+    /// A directory is stored inside its inode.
     InlineDataDirectory,
-    XattrValueInInode { xattr: Xattr },
+    /// The value of an extended attribute is stored in an inode of its own.
+    XattrValueInInode {
+        /// The attribute.
+        xattr: Xattr,
+    },
+    /// An extended attribute name starts with a long prefix of EROFS.
     XattrLongPrefix,
+    /// An attribute area has a header without entries.
     XattrAreaWithoutEntries,
+    /// A compressed file stores data in its inode, in a packed inode or interlaced.
     PclusterTailPacking,
+    /// A compact index has logical clusters above 4 KiB or does not use two-byte packing.
     CompactIndexShape,
+    /// A compressed file has a physical cluster that is a hole.
     HolePcluster,
-    PclusterAlgorithm { algorithm: PclusterAlgorithm },
-    DataLayout { layout: u16 },
-    MultiBlockPcluster { blocks: u32 },
+    /// A physical cluster is compressed with an algorithm other than LZ4.
+    PclusterAlgorithm {
+        /// The algorithm.
+        algorithm: PclusterAlgorithm,
+    },
+    /// A file has a data layout other than consecutive blocks, inline data and compressed data.
+    DataLayout {
+        /// The number of the data layout.
+        layout: u16,
+    },
+    /// An LZ4 physical cluster has more than one block, and the reader fills only clusters of one
+    /// block.
+    MultiBlockPcluster {
+        /// The number of blocks of the cluster.
+        blocks: u32,
+    },
 }
 
 impl fmt::Display for UnsupportedLayout {
@@ -178,26 +260,44 @@ impl fmt::Display for UnsupportedLayout {
     }
 }
 
+/// Why the files of a partition image cannot be read.
 #[derive(Debug)]
 pub enum FsReadError {
+    /// The image is neither EROFS nor ext4.
     UnknownMagic(UnknownMagic),
+    /// The bytes of the image cannot be read.
     ReadImage(SourceError),
+    /// The ext4 reader cannot open the image.
     LoadExt4(Ext4Error),
+    /// The ext4 reader cannot read a file or a directory of the image.
     ReadExt4(Ext4Error),
+    /// The EROFS reader cannot open the image.
     OpenErofs(FoldError),
+    /// The EROFS reader cannot read a file or a directory of the image.
     WalkErofs(FoldError),
+    /// A path component or a symbolic link target, as named, is not UTF-8.
     NonUtf8(&'static str),
+    /// A symbolic link does not have a target.
     MissingSymlinkTarget,
+    /// The image breaks its format.
     Corrupt {
+        /// The format of the image.
         format: Format,
+        /// What is wrong.
         kind: Corruption,
     },
+    /// The image has a layout unsupported by this reader.
     Unsupported {
+        /// The format of the image.
         format: Format,
+        /// The layout.
         kind: UnsupportedLayout,
     },
+    /// The metadata of a path cannot be read.
     Metadata {
+        /// The path.
         path: String,
+        /// Why the metadata cannot be read.
         source: MetadataError,
     },
 }

@@ -6,13 +6,28 @@ use std::fmt;
 
 use zip_records::ZipReadError;
 
+/// Why the installed jar cannot be made from a jar.
 #[derive(Debug, Eq, PartialEq)]
 pub enum DexImportError {
+    /// The central directory of the jar cannot be read.
     Read(ZipReadError),
+    /// The installed jar needs ZIP64 records.
     Zip64,
-    DuplicateName { name: String },
-    CompressedDex { name: String },
-    ExtraTooLong { name: String },
+    /// Two entries of the jar have the same name.
+    DuplicateName {
+        /// The name.
+        name: String,
+    },
+    /// A dex file is compressed in the jar, which the build does not store uncompressed again.
+    CompressedDex {
+        /// The name of the entry.
+        name: String,
+    },
+    /// The extra field of an entry gets too long for the padding that aligns its data.
+    ExtraTooLong {
+        /// The name of the entry.
+        name: String,
+    },
 }
 
 impl fmt::Display for DexImportError {

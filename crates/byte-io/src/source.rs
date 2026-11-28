@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use crate::{SourceError, to_len};
 
+/// Bytes of a known length that are read at any offset.
 pub trait ByteSource {
+    /// The number of bytes of the source.
     fn len(&self) -> u64;
 
     /// Fills `buf` with the bytes from `offset`.
@@ -42,6 +44,7 @@ pub trait ByteSource {
         Ok(bytes)
     }
 
+    /// Whether the source is empty.
     #[must_use]
     fn is_empty(&self) -> bool {
         self.len() == 0
@@ -61,6 +64,7 @@ pub trait ByteSource {
     }
 }
 
+/// `len`, or `limit` when `len` is larger.
 #[must_use]
 pub fn clamp_len(len: u64, limit: usize) -> usize {
     usize::try_from(len).map_or(limit, |len| len.min(limit))
@@ -82,14 +86,17 @@ pub fn index_within(offset: u64, len: usize) -> Result<usize, SourceError> {
         })
 }
 
+/// The number of bytes that a body is read in at once.
 pub const READ_PIECE_LEN: NonZeroUsize = NonZeroUsize::new(64 * 1024).expect("64 KiB is not zero");
 
+/// A source of bytes in memory.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemorySource {
     bytes: Vec<u8>,
 }
 
 impl MemorySource {
+    /// The source of `bytes`.
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
         Self { bytes }
@@ -124,6 +131,7 @@ impl ByteSource for MemorySource {
     }
 }
 
+/// A range of the bytes of another source, read as a source of its own.
 pub struct SliceSource {
     source: Rc<dyn ByteSource>,
     start: u64,
@@ -141,6 +149,7 @@ impl SliceSource {
         Ok(Self { source, start, len })
     }
 
+    /// The range of the other source read by this source.
     #[must_use]
     pub fn range(&self) -> Range<u64> {
         self.start..self.start + self.len

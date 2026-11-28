@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Reads of bodies and sources, and their errors.
+
 mod body;
 mod compare;
 mod cursor;

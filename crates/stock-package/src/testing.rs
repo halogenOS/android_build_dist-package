@@ -16,12 +16,15 @@ use update_metadata::{
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
+/// The partition of the test package.
 pub const PARTITION: &str = "system";
 
+/// The block size of the test package.
 pub const BLOCK: usize = 4096;
 
 const SIGNATURE: &[u8] = b"metadata signature";
 
+/// The bytes of the file of the test image: more than 3 blocks of a repeating count.
 #[must_use]
 pub fn file_content() -> Vec<u8> {
     (0..=250).cycle().take(3 * BLOCK + 100).collect()
@@ -92,7 +95,7 @@ fn payload(image: &[u8]) -> Vec<u8> {
     payload
 }
 
-/// A full stock OTA package whose partition [`PARTITION`] holds an erofs image with the file
+/// A full stock OTA package whose partition [`PARTITION`] contains an erofs image with the file
 /// [`FILE_NAME`] of the content [`file_content`].
 ///
 /// # Panics

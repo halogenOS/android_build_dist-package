@@ -299,21 +299,34 @@ fn partition_build(
     Ok((partition, build))
 }
 
+/// Why the partition builds of OTA metadata cannot be read.
 #[derive(Debug)]
 pub enum PartitionStateError {
+    /// The metadata is not an `OtaMetadata` message.
     Decode(prost::DecodeError),
+    /// A partition state uses an invalid partition.
     PartitionName(InvalidText),
+    /// A field of a partition state does not contain exactly one value.
     ValueCount {
+        /// The partition of the state.
         partition: PartitionName,
+        /// The name of the field.
         field: &'static str,
+        /// How many values the field contains.
         count: usize,
     },
+    /// A value of a partition state is not a valid property value.
     InvalidValue {
+        /// The partition of the state.
         partition: PartitionName,
+        /// Why the value is invalid.
         source: InvalidText,
     },
+    /// The version of a partition state is not a build time.
     Version {
+        /// The partition of the state.
         partition: PartitionName,
+        /// Why the version is not a build time.
         source: BuildTimeError,
     },
 }

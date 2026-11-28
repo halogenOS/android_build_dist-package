@@ -17,18 +17,43 @@ static READ_MANIFEST_JSON_NEXT_STEP: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
+/// Why the SBOM of a source tree cannot be written.
 #[derive(Debug)]
 pub enum SbomError {
+    /// The JSON manifest that repo prints cannot be read.
     ReadManifestJson(serde_json::Error),
+    /// The manifest has submanifests, whose projects repo does not list in it.
     Submanifests,
-    DuplicateRemote { remote: RemoteName },
-    ProjectWithoutRemote { project: String },
-    UnknownRemote { project: String, remote: RemoteName },
-    RemoteWithoutGitTransport { remote: RemoteName, fetch: String },
+    /// The manifest declares a remote twice.
+    DuplicateRemote {
+        /// The name of the remote.
+        remote: RemoteName,
+    },
+    /// A project has no remote, and the manifest has no default remote.
+    ProjectWithoutRemote {
+        /// The name of the project.
+        project: String,
+    },
+    /// A project uses a remote that the manifest does not declare.
+    UnknownRemote {
+        /// The name of the project.
+        project: String,
+        /// The name of the remote.
+        remote: RemoteName,
+    },
+    /// The fetch address of a remote does not start with one of the git transports listed by SPDX.
+    RemoteWithoutGitTransport {
+        /// The name of the remote.
+        remote: RemoteName,
+        /// The fetch address.
+        fetch: String,
+    },
+    /// The SBOM cannot be written as JSON.
     WriteDocument(serde_json::Error),
 }
 
 impl SbomError {
+    /// What the person who runs the build does about this error.
     #[must_use]
     pub fn next_step(&self) -> &'static str {
         match self {
@@ -37,7 +62,7 @@ impl SbomError {
             | Self::ProjectWithoutRemote { .. }
             | Self::UnknownRemote { .. } => {
                 "Correct the remotes in the manifest or its local manifests, so that every project \
-                 names a remote that is declared once, then run the command again."
+                 uses a remote that is declared once, then run the command again."
             }
             Self::Submanifests => {
                 "Move the projects of the submanifests into the manifest or its local manifests, \
@@ -77,7 +102,7 @@ impl fmt::Display for SbomError {
             Self::RemoteWithoutGitTransport { remote, fetch } => write!(
                 f,
                 "the remote {remote} is fetched from {fetch:?}, which does not start with one of \
-                 the git transports git://, https://, http:// and ssh:// that SPDX names"
+                 the git transports git://, https://, http:// and ssh:// listed by SPDX"
             ),
             Self::WriteDocument(source) => {
                 write!(f, "the SBOM cannot be written as JSON: {source}")

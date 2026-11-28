@@ -90,7 +90,7 @@ enum ContentV1 {
 impl From<ReleasePartsV1> for ReleaseParts {
     fn from(v1: ReleasePartsV1) -> Self {
         let mut sources: Vec<Source> = v1.sources.into_iter().map(Source::Git).collect();
-        // A stock file of a document without a stock firmware names a source that the release
+        // A stock file of a document without a stock firmware lists a source that the release
         // does not list, which the check of the release reports.
         let stock_firmware = SourceIndex(sources.len());
         sources.extend(v1.stock_firmware.map(|firmware| match firmware {

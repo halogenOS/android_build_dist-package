@@ -20,13 +20,20 @@ pub(crate) enum EditPieces<'a> {
     File(Rc<dyn Body>),
 }
 
+/// Why the edit of a fetched file cannot be applied.
 #[derive(Debug)]
 pub enum DeltaError {
+    /// The delta file cannot be read.
     ReadDeltaFile(SourceError),
+    /// The delta file is not a delta.
     DeltaFile(serde_json::Error),
+    /// The delta does not fit the fetched file.
     Pieces(DeltaFault),
+    /// The edited file has another SHA-256 than the release lists.
     ResultDiffers {
+        /// The SHA-256 that the release lists.
         listed: Sha256Digest,
+        /// The SHA-256 of the edited file.
         found: Sha256Digest,
     },
 }

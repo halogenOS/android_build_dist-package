@@ -9,57 +9,101 @@ use lzma_sdk_xz::CompressError;
 use release::{ChunkOperation, PartitionName};
 use sha256::Sha256Digest;
 
+/// Why an OTA package or its payload cannot be written.
 #[derive(Debug)]
 pub enum PackageError {
+    /// The image of a partition is not a whole number of blocks of 4096 bytes.
     NotWholeBlocks {
+        /// The partition of the image.
         partition: PartitionName,
+        /// The length of the image in bytes.
         size: u64,
     },
+    /// The image of a partition cannot be read.
     Read {
+        /// The partition of the image.
         partition: PartitionName,
+        /// The error of the read.
         source: SourceError,
     },
+    /// The bytes handed in for the image of a partition have another length than the image.
     SizeDiffers {
+        /// The partition of the image.
         partition: PartitionName,
+        /// The length of the image in bytes.
         listed: u64,
+        /// The length of the bytes handed in.
         found: u64,
     },
+    /// The release lists another number of operations for the image of a partition than the
+    /// image has chunks.
     OperationCount {
+        /// The partition of the image.
         partition: PartitionName,
+        /// How many operations the release lists.
         listed: usize,
+        /// How many chunks the image has.
         chunks: usize,
     },
+    /// The data made for a chunk differs from the operation listed for it by the release.
     OperationData(Box<OperationDataDifference>),
+    /// A chunk of the image of a partition cannot be compressed.
     Compress {
+        /// The partition of the image.
         partition: PartitionName,
+        /// The index of the chunk in the image.
         index: usize,
+        /// The error of the compressor.
         source: CompressError,
     },
+    /// A payload signature is too long for the 32 bits of its length.
     SignatureLenTooLarge {
+        /// The length of the signature in bytes.
         len: usize,
     },
+    /// A payload signature has another length than the signatures for which the payload is
+    /// laid out.
     SignatureLength {
+        /// The length for which the payload is laid out, in bytes.
         expected: u32,
+        /// The length of the signature in bytes.
         found: usize,
     },
+    /// The whole-file signature is longer than the zip comment contains.
     SignatureTooLong {
+        /// The length of the signature in bytes.
         len: usize,
     },
+    /// The whole-file signature contains the signature of a zip end record, so that a reader
+    /// could take the comment for the end of the archive.
     EndRecordInComment,
+    /// `apex_info.pb` is not a list of APEX packages.
     ApexInfo(prost::DecodeError),
+    /// A property-files value of the metadata is longer than the space reserved for it by
+    /// the build before signing.
     PropertyFilesTooLong {
+        /// The key of the value.
         key: &'static str,
+        /// The length of the value in characters.
         len: usize,
+        /// The length reserved for the value by the build.
         reserved: usize,
     },
 }
 
+/// The data made for a chunk of a payload image, which differs from the operation listed for
+/// the chunk by the release.
 #[derive(Debug)]
 pub struct OperationDataDifference {
+    /// The partition of the image.
     pub partition: PartitionName,
+    /// The index of the chunk in the image.
     pub index: usize,
+    /// The operation listed by the release.
     pub listed: ChunkOperation,
+    /// The length of the data made, in bytes.
     pub found_size: u64,
+    /// The SHA-256 digest of the data made.
     pub found_sha256: Sha256Digest,
 }
 

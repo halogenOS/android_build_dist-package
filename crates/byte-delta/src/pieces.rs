@@ -22,11 +22,24 @@ pub struct DeltaPieces(pub Vec<DeltaPiece>);
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DeltaPiece {
     /// `len` bytes of the fetched file from `offset` on.
-    Copy { offset: u64, len: u64 },
+    Copy {
+        /// Where the bytes start in the fetched file.
+        offset: u64,
+        /// How many bytes are copied.
+        len: u64,
+    },
     /// Bytes of our own.
-    Literal { bytes: Base64Bytes },
+    Literal {
+        /// The bytes.
+        bytes: Base64Bytes,
+    },
     /// `len` bytes of our own, each of them `byte`.
-    Fill { byte: u8, len: u64 },
+    Fill {
+        /// The byte that fills the piece.
+        byte: u8,
+        /// How many bytes the piece has.
+        len: u64,
+    },
 }
 
 impl DeltaPieces {
@@ -93,7 +106,7 @@ impl DeltaPieces {
     /// # Errors
     ///
     /// [`DeltaFault::CopyOutsideFetched`] for the first copy outside `fetched`, and
-    /// [`DeltaFault::FillTooLong`] for a fill longer than memory can hold.
+    /// [`DeltaFault::FillTooLong`] for a fill longer than fits in memory.
     pub fn apply(&self, fetched: &[u8]) -> Result<Vec<u8>, DeltaFault> {
         let mut made = Vec::new();
         for piece in &self.0 {
@@ -136,14 +149,23 @@ fn copied_range(fetched: &[u8], offset: u64, len: u64) -> Result<&[u8], DeltaFau
 pub enum DeltaFault {
     /// A piece copies bytes from outside the fetched file.
     CopyOutsideFetched {
+        /// Where the copied bytes start in the fetched file.
         offset: u64,
+        /// How many bytes the piece copies.
         len: u64,
+        /// The length of the fetched file in bytes.
         fetched_size: u64,
     },
     /// The pieces do not add up to the `size` bytes of our copy.
-    LengthDiffers { size: u64 },
-    /// A piece fills more bytes than memory can hold.
-    FillTooLong { len: u64 },
+    LengthDiffers {
+        /// The length of our copy in bytes.
+        size: u64,
+    },
+    /// A piece fills more bytes than fit in memory.
+    FillTooLong {
+        /// How many bytes the piece fills.
+        len: u64,
+    },
 }
 
 impl fmt::Display for DeltaFault {
@@ -163,7 +185,7 @@ impl fmt::Display for DeltaFault {
                 "the pieces of the delta do not add up to the {size} bytes of the edited file"
             ),
             Self::FillTooLong { len } => {
-                write!(f, "the delta fills {len} bytes, more than memory can hold")
+                write!(f, "the delta fills {len} bytes, more than fit in memory")
             }
         }
     }

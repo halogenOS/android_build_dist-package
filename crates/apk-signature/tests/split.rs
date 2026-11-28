@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Splitting the signer's bytes off APKs written by the testing module.
+
 use std::io::{Cursor, Write};
 use std::num::NonZeroUsize;
 

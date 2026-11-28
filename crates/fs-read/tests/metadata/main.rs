@@ -1,3 +1,5 @@
+//! The walk, lookup and metadata of the files of EROFS and ext4 images, and the reported faults.
+
 mod decodes;
 mod erofs_image;
 mod ext4_image;

@@ -16,15 +16,26 @@ use crate::{
     SuperGroupName, WrittenImage,
 };
 
+/// The signed OTA package of a release: its facts and what a phone needs to write it again byte for
+/// byte.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Package {
+    /// The facts of the build installed by the package and the files of the package beside its
+    /// payload.
     pub facts: PackageFacts,
+    /// The operations of the payload for each written partition, in the order of the
+    /// payload.
     pub partitions: BTreeMap<PartitionName, Vec<ChunkOperation>>,
+    /// The CRC-32 of `payload.bin`, which the zip archive of the package lists.
     pub payload_crc32: u32,
+    /// The signatures of the package.
     pub signatures: PackageSignatures,
+    /// The SHA-256 of the package.
     pub sha256: Sha256Digest,
+    /// The number of bytes of the package.
     pub size: u64,
+    /// The uncompressed payload signed beside the package, listed from format 4 on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncompressed_payload: Option<UncompressedPayload>,
 }
@@ -50,20 +61,28 @@ pub struct UncompressedPayload {
     pub size: u64,
 }
 
+/// An install operation of the payload of a package, by the facts of its data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChunkOperation {
+    /// How the operation stores its data.
     pub kind: ChunkOperationKind,
+    /// The number of bytes of the data of the operation.
     pub size: u64,
+    /// The SHA-256 of the data of the operation.
     pub sha256: Sha256Digest,
 }
 
+/// How an install operation of a package stores its data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "snake_case")]
 pub enum ChunkOperationKind {
+    /// The data is the blocks as they are.
     Replace,
+    /// The data is the blocks compressed with bzip2.
     ReplaceBz,
+    /// The data is the blocks compressed with xz.
     ReplaceXz,
 }
 
@@ -88,6 +107,7 @@ impl From<ChunkOperationKind> for ReplaceKind {
 }
 
 impl ChunkOperationKind {
+    /// Whether the data is compressed.
     #[must_use]
     pub fn compresses(self) -> bool {
         match self {
@@ -97,59 +117,86 @@ impl ChunkOperationKind {
     }
 }
 
+/// The facts of an OTA package that its metadata and its files beside the payload contain.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageFacts {
+    /// The facts of the build.
     pub build: BuildFacts,
+    /// The layout of the super partition, none for a phone without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub super_partition: Option<SuperPartition>,
+    /// The certificate of the key that signs the package, `META-INF/com/android/otacert`.
     pub ota_certificate: OtaCertificate,
+    /// The bytes of `apex_info.pb`, none when the package does not have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub apex_info: Option<Base64Bytes>,
+    /// The bytes of `care_map.pb`, none when the package does not have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub care_map: Option<Base64Bytes>,
+    /// The bytes of `pkmd.bin`, the public key of verified boot, none when the package does not
+    /// have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avb_public_key: Option<Base64Bytes>,
+    /// The build facts of each partition that has its own build properties.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub partition_builds: BTreeMap<PartitionName, PartitionBuild>,
+    /// The program that runs after the update of each partition that has one.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub postinstall: BTreeMap<PartitionName, Postinstall>,
 }
 
+/// The build facts of a partition that has its own build properties.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartitionBuild {
+    /// The device for which the partition is built.
     pub device: PropertyValue,
+    /// The build fingerprint of the partition.
     pub fingerprint: PropertyValue,
+    /// The build time of the partition.
     pub timestamp: BuildTime,
 }
 
+/// The program that runs after the update of a partition.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Postinstall {
+    /// The path of the program in the partition, none for the default `postinst`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<ImagePath>,
+    /// The type of file system with which the partition is mounted, none to try the known ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filesystem_type: Option<PropertyValue>,
+    /// Whether a failure of the program is ignored.
     pub optional: bool,
 }
 
+/// The facts of the build installed by a package.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildFacts {
+    /// The device, `ro.product.device`.
     pub device: PropertyValue,
+    /// The build fingerprint, `ro.build.fingerprint`.
     pub fingerprint: PropertyValue,
+    /// The incremental version, `ro.build.version.incremental`.
     pub incremental: PropertyValue,
+    /// The SDK level, `ro.build.version.sdk`.
     pub sdk_level: u32,
+    /// The security patch level, `ro.build.version.security_patch`.
     pub security_patch_level: PropertyValue,
+    /// The build time, `ro.build.date.utc`.
     pub timestamp: BuildTime,
 }
 
+/// A build time in seconds since the Unix epoch, at most `i64::MAX`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(try_from = "u64", into = "u64")]
 pub struct BuildTime(i64);
 
 impl BuildTime {
+    /// The seconds since the Unix epoch.
     #[must_use]
     pub fn seconds(self) -> i64 {
         self.0
@@ -182,10 +229,16 @@ impl FromStr for BuildTime {
     }
 }
 
+/// Why text is not a build time.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BuildTimeError {
+    /// The text is not a number of seconds.
     NotNumber(ParseIntError),
-    TooLarge { seconds: u64 },
+    /// The build time is above `i64::MAX` seconds.
+    TooLarge {
+        /// The build time in seconds.
+        seconds: u64,
+    },
 }
 
 impl fmt::Display for BuildTimeError {
@@ -209,14 +262,18 @@ impl Error for BuildTimeError {
     }
 }
 
+/// The layout of the super partition written by a package.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SuperPartition {
+    /// The groups of dynamic partitions.
     pub groups: Vec<SuperGroup>,
+    /// Whether `update_engine` writes the dynamic partitions as snapshots.
     pub snapshots: bool,
 }
 
 impl SuperPartition {
+    /// Whether a group of the super partition has `partition`.
     #[must_use]
     pub fn contains(&self, partition: &PartitionName) -> bool {
         self.groups
@@ -225,18 +282,26 @@ impl SuperPartition {
     }
 }
 
+/// A group of dynamic partitions of the super partition.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SuperGroup {
+    /// The name of the group.
     pub name: SuperGroupName,
+    /// The largest number of bytes that the partitions of the group take together.
     pub size: u64,
+    /// The partitions of the group.
     pub partitions: Vec<PartitionName>,
 }
 
+/// The signatures that make an OTA package signed.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageSignatures {
+    /// The signature of the metadata of the payload.
     pub metadata: Signature,
+    /// The signature of the payload.
     pub payload: Signature,
+    /// The signature of the whole package, which ends its zip comment.
     pub whole_file: Signature,
 }

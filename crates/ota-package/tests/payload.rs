@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! Writing an OTA package from payload images and reading its payload back.
+
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 use std::rc::Rc;

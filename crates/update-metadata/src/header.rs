@@ -8,21 +8,28 @@ pub(crate) const PAYLOAD_MAGIC: [u8; 4] = *b"CrAU";
 
 pub(crate) const PAYLOAD_MAJOR_VERSION: u64 = 2;
 
+/// The minor version of a full payload, which writes every partition from its data.
 pub const FULL_PAYLOAD_MINOR_VERSION: u32 = 0;
 
 const VERSION_AT: usize = 4;
 const MANIFEST_LEN_AT: usize = 12;
 const SIGNATURE_LEN_AT: usize = 20;
 
+/// The header at the start of a payload, which gives the lengths of the manifest and of the
+/// signatures of the metadata that follow it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PayloadHeader {
+    /// The number of bytes of the manifest.
     pub manifest_len: u64,
+    /// The number of bytes of the signatures of the metadata, which follow the manifest.
     pub metadata_signature_len: u32,
 }
 
 impl PayloadHeader {
+    /// The number of bytes of the header.
     pub const LEN: usize = SIGNATURE_LEN_AT + 4;
 
+    /// The header as the bytes that start a payload.
     #[must_use]
     pub fn to_bytes(self) -> [u8; Self::LEN] {
         let mut bytes = [0; Self::LEN];
@@ -61,10 +68,19 @@ fn field<const N: usize>(header: &[u8; PayloadHeader::LEN], offset: usize) -> [u
     field
 }
 
+/// Why the start of a payload is not a payload header readable by this crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeaderError {
-    NotPayload { found: [u8; 4] },
-    UnsupportedVersion { version: u64 },
+    /// The bytes do not start with the magic of a payload.
+    NotPayload {
+        /// The first four bytes.
+        found: [u8; 4],
+    },
+    /// The header declares another major version than 2.
+    UnsupportedVersion {
+        /// The major version that the header declares.
+        version: u64,
+    },
 }
 
 impl fmt::Display for HeaderError {

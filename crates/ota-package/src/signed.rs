@@ -42,9 +42,13 @@ pub fn comment_signature(comment: &[u8]) -> Result<Signature, SignedReadError> {
     Signature::new(comment[start..footer_start].to_vec()).ok_or_else(malformed)
 }
 
+/// The manifest and the signatures of a signed payload.
 pub struct SignedPayload {
+    /// The manifest of the payload.
     pub manifest: DeltaArchiveManifest,
+    /// The signature of the payload header and the manifest.
     pub metadata_signature: Signature,
+    /// The signature of the payload up to its signatures message.
     pub payload_signature: Signature,
 }
 
@@ -134,14 +138,33 @@ fn read_signature(
     }
 }
 
+/// Why a signed OTA package or its payload cannot be read.
 #[derive(Debug)]
 pub enum SignedReadError {
+    /// The payload cannot be read.
     Read(SourceError),
-    CommentMalformed { len: usize },
+    /// The zip comment is not a signature with the footer written by signapk.
+    CommentMalformed {
+        /// The length of the comment in bytes.
+        len: usize,
+    },
+    /// The header or the manifest of the payload cannot be read.
     Metadata(MetadataReadError),
+    /// A signatures message of the payload cannot be decoded.
     Signatures(prost::DecodeError),
-    SignatureCount { count: usize },
-    NotChunkOperation { partition: String, index: usize },
+    /// A signatures message does not contain exactly one signature.
+    SignatureCount {
+        /// How many signatures the message contains.
+        count: usize,
+    },
+    /// An operation of the payload does not replace a chunk with data of a listed length and
+    /// SHA-256.
+    NotChunkOperation {
+        /// The partition of the operation.
+        partition: String,
+        /// The index of the operation in the partition.
+        index: usize,
+    },
 }
 
 impl fmt::Display for SignedReadError {

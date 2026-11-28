@@ -71,6 +71,7 @@ allow_attributes = "deny"
 format_push_string = "deny"
 
 [workspace.lints.rust]
+missing_docs = "deny"
 unsafe_code = "forbid"
 unsafe_op_in_unsafe_fn = "deny"
 unused_results = "deny"

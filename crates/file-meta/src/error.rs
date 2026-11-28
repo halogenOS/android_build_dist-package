@@ -4,22 +4,58 @@ use std::str::Utf8Error;
 
 use crate::{Capability, Xattr};
 
+/// Why the metadata of a file cannot be read or written.
 #[derive(Debug)]
 pub enum MetadataError {
-    ModeOutOfRange { bits: u16 },
+    /// Permission bits set a bit above `0o7777`.
+    ModeOutOfRange {
+        /// The bits.
+        bits: u16,
+    },
+    /// A mode in text that does not have four octal digits.
     ModeSpelling(String),
+    /// An `SELinux` label is not UTF-8.
     SelinuxLabelNotUtf8(Utf8Error),
+    /// An `SELinux` label is empty.
     SelinuxLabelEmpty,
+    /// An `SELinux` label contains a NUL character.
     SelinuxLabelHasNul,
+    /// A capability name that matches no Linux capability.
     UnknownCapability(String),
+    /// A list of capabilities has this capability twice.
     DuplicateCapability(Capability),
-    UnknownCapabilityBits { bits: u64 },
-    CapabilityValueSize { len: usize },
-    CapabilityRevision { magic_etc: u32 },
-    CapabilityFlags { magic_etc: u32 },
-    CapabilityInheritable { inheritable: u64 },
+    /// A capability mask sets a bit that does not belong to a Linux capability.
+    UnknownCapabilityBits {
+        /// The mask.
+        bits: u64,
+    },
+    /// A `security.capability` value does not have the 20 bytes of revision 2.
+    CapabilityValueSize {
+        /// The number of bytes of the value.
+        len: usize,
+    },
+    /// A `security.capability` value is not of revision 2.
+    CapabilityRevision {
+        /// The first word of the value, which contains its revision and flags.
+        magic_etc: u32,
+    },
+    /// A `security.capability` value has flags other than effective.
+    CapabilityFlags {
+        /// The first word of the value, which contains its revision and flags.
+        magic_etc: u32,
+    },
+    /// A `security.capability` value has inheritable capabilities.
+    CapabilityInheritable {
+        /// The mask of the inheritable capabilities.
+        inheritable: u64,
+    },
+    /// A `security.capability` value does not grant a capability.
     CapabilityEmpty,
-    DuplicateXattr { xattr: Xattr },
+    /// A file has the same extended attribute twice.
+    DuplicateXattr {
+        /// The attribute.
+        xattr: Xattr,
+    },
 }
 
 impl fmt::Display for MetadataError {

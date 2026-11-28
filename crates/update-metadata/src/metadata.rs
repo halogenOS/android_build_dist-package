@@ -11,8 +11,11 @@ use crate::{DeltaArchiveManifest, HeaderError, PayloadHeader};
 
 /// The manifest of a payload and the place of its metadata signature, which its data follows.
 pub struct PayloadMetadata {
+    /// The manifest of the payload.
     pub manifest: DeltaArchiveManifest,
+    /// The offset in the payload of the signatures of its metadata.
     pub metadata_signature_start: u64,
+    /// The number of bytes of the signatures of the metadata.
     pub metadata_signature_len: u32,
 }
 
@@ -55,10 +58,14 @@ impl PayloadMetadata {
     }
 }
 
+/// Why the metadata of a payload cannot be read.
 #[derive(Debug)]
 pub enum MetadataReadError {
+    /// The payload cannot be read.
     Read(SourceError),
+    /// The payload does not start with a payload header that this crate reads.
     Header(HeaderError),
+    /// The manifest cannot be decoded.
     Manifest(DecodeError),
 }
 

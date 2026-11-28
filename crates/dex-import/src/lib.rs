@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The jar installed by the build for a jar of dex files, with its stored dex files aligned to 4
+//! bytes.
+
 #![forbid(unsafe_code)]
 
 mod copy;

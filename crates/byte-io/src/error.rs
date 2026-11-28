@@ -7,56 +7,91 @@ use std::ops::Range;
 
 use crate::Digest;
 
+/// Why bytes cannot be read from a source or a body.
 #[derive(Debug)]
 pub enum SourceError {
+    /// The read failed in the operating system.
     Io(io::Error),
+    /// The store that keeps a copy of the bytes failed to deliver them.
     Store(io::Error),
+    /// The read reaches past the end of the source.
     PastEnd {
+        /// The offset of the first byte of the read.
         offset: u64,
+        /// The number of bytes of the read.
         len: u64,
+        /// The number of bytes of the source.
         size: u64,
     },
+    /// The body ended before its declared length.
     BodyEndedEarly {
+        /// The number of bytes that the body declared.
         declared: u64,
+        /// The number of bytes that the body delivered.
         delivered: u64,
     },
+    /// The body delivered more bytes than its declared length.
     BodyExceedsLength {
+        /// The number of bytes that the body declared.
         declared: u64,
     },
+    /// The bytes do not match their required checksum.
     Integrity {
+        /// The range of the source whose bytes were checked.
         range: Range<u64>,
+        /// The checksum required for the bytes.
         expected: Digest,
+        /// The checksum of the bytes that were read.
         found: Digest,
     },
+    /// Compressed bytes cannot be decoded.
     Decode {
+        /// The range of the source whose bytes were decoded.
         range: Range<u64>,
+        /// The error of the decoder.
         source: io::Error,
     },
+    /// The format around the bytes, such as a file system or an archive, is invalid.
     Structure {
+        /// What is invalid.
         source: io::Error,
     },
+    /// The format around the bytes has a layout unsupported by this reader.
     Unsupported {
+        /// The name of the format.
         format: String,
+        /// The unsupported layout.
         source: io::Error,
     },
+    /// The host of a web page failed the read, with the name and message of its error.
     Host {
+        /// The name of the host error.
         name: String,
+        /// The message of the host error.
         message: String,
     },
+    /// The download of the bytes failed.
     Transfer {
+        /// What went wrong with the download.
         fault: TransferFault,
+        /// The error of the download.
         source: io::Error,
     },
+    /// The bytes are not in the source yet.
     Absent,
 }
 
+/// What went wrong with a download.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransferFault {
+    /// The host cannot deliver the file now.
     Unavailable,
+    /// The file on the host changed while it was downloaded.
     Changed,
 }
 
 impl SourceError {
+    /// An error for a format around the bytes that `invalid` describes as invalid.
     #[must_use]
     pub fn structure(invalid: impl Into<Box<dyn Error + Send + Sync>>) -> Self {
         Self::Structure {
@@ -64,6 +99,7 @@ impl SourceError {
         }
     }
 
+    /// An error for the layout of `format` described by `layout`, unsupported by this reader.
     #[must_use]
     pub fn unsupported(format: &str, layout: impl Into<Box<dyn Error + Send + Sync>>) -> Self {
         Self::Unsupported {
@@ -85,7 +121,7 @@ impl Display for SourceError {
             }
             Self::PastEnd { offset, len, size } => write!(
                 f,
-                "read of {len} bytes at offset {offset} reaches past the end of a source of {size} bytes"
+                "read of {len} bytes at offset {offset} goes past the end of a source of {size} bytes"
             ),
             Self::BodyEndedEarly {
                 declared,
@@ -164,9 +200,12 @@ impl From<SourceError> for io::Error {
     }
 }
 
+/// Why a body cannot be copied into a writer.
 #[derive(Debug)]
 pub enum CopyError {
+    /// The body cannot be read.
     Source(SourceError),
+    /// The writer failed.
     Sink(io::Error),
 }
 

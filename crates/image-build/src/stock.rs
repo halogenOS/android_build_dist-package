@@ -8,9 +8,12 @@ use std::rc::Rc;
 use blob_fixups::{Fixup, FixupError, make_fixups};
 use byte_io::{Body, SourceError, VecBody, read_all};
 
+/// Why the fixups of a stock file cannot be made.
 #[derive(Debug)]
 pub enum StockFixupError {
+    /// The stock file cannot be read.
     Read(SourceError),
+    /// A fixup cannot be made on the stock file.
     Fixup(FixupError),
 }
 

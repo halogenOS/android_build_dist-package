@@ -8,6 +8,7 @@ use byte_io::{Body, BodyReader, SourceError, clamp_len, to_len};
 
 const NOTHING_AT_PATH: [io::ErrorKind; 2] = [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory];
 
+/// A regular file read as a body, opened again for each read and closed when the read ends.
 pub struct FileBody {
     path: PathBuf,
     len: u64,

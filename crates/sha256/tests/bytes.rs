@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The SHA-256 of bytes and bodies.
+
 use sha256::Sha256Digest;
 
 #[test]

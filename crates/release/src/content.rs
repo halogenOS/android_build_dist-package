@@ -11,22 +11,29 @@ use crate::{
     StockSpan,
 };
 
+/// The index of a source in the list of sources of a release, from 0.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(transparent)]
 pub struct SourceIndex(pub usize);
 
+/// A blob of a git repository among the sources of a release.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct SourceBlob {
+    /// The git repository among the sources of the release.
     pub source: SourceIndex,
+    /// The path of the blob in the repository.
     pub path: RepositoryPath,
+    /// The SHA-256 of the blob.
     pub sha256: Sha256Digest,
+    /// The number of bytes of the blob.
     pub size: u64,
 }
 
 impl SourceBlob {
+    /// The blob as a file fetched by a phone.
     #[must_use]
     pub fn fetched_file(&self) -> FetchedFile<'_> {
         FetchedFile {
@@ -40,39 +47,60 @@ impl SourceBlob {
     }
 }
 
+/// Where a file of a built image comes from, and what the build did to it.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Content {
+    /// A blob of a git repository, as it is or with an edit.
     Fetched {
+        /// The blob.
         blob: SourceBlob,
+        /// The edit of the blob, none when the file is the blob as it is.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         edit: Option<Edit>,
     },
+    /// A blob of a git repository changed by the build.
     Changed {
+        /// The blob.
         blob: SourceBlob,
+        /// The edit of the blob, which comes before the change.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         edit: Option<Edit>,
+        /// How the build changed the blob.
         change: SourceChange,
+        /// The SHA-256 of the file made by the change.
         sha256: Sha256Digest,
     },
+    /// A file of a stock image, with the edit, the fixups and the change made on it by the
+    /// build.
     Stock {
+        /// The stock firmware among the sources of the release.
         source: SourceIndex,
+        /// The partition of the stock image.
         partition: PartitionName,
+        /// The path of the file in the stock image.
         path: ImagePath,
+        /// The SHA-256 of the stock file.
         stock_sha256: Sha256Digest,
+        /// The number of bytes of the stock file.
         stock_size: u64,
         /// Where the stock file lies in the image of its stock partition, none when the release
         /// does not list it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stock_span: Option<StockSpan>,
+        /// The edit of the stock file, which comes first.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         edit: Option<Edit>,
+        /// The fixups of extract-utils, made on the edited file in order.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fixups: Vec<Fixup>,
+        /// How the build changed the file after its fixups.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         change: Option<StockChange>,
+        /// The SHA-256 of the file in the image.
         sha256: Sha256Digest,
+        /// The number of bytes of the file in the image.
         size: u64,
     },
 }
@@ -84,11 +112,13 @@ pub enum Content {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(try_from = "ListedStockChange")]
 pub struct StockChange {
+    /// How the build changed the file.
     // tsify declares a flattened named type as an interface that extends it, which TypeScript
-    // refuses for a union. Naming the type here makes tsify declare an intersection.
+    // rejects for a union. Naming the type here makes tsify declare an intersection.
     #[serde(flatten)]
     #[cfg_attr(feature = "tsify", tsify(type = "ChangeKind"))]
     pub kind: ChangeKind,
+    /// The number of bytes of the file made by the fixups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_size: Option<u64>,
 }
@@ -122,7 +152,7 @@ impl TryFrom<ListedStockChange> for StockChange {
 }
 
 /// A stock change that lists both the size after fixups and the size of the changed file, a form
-/// that no release was written in.
+/// never used by a written release.
 #[derive(Debug)]
 pub struct StockChangeListsBothSizes {
     fixed_size: u64,
@@ -146,11 +176,13 @@ impl std::error::Error for StockChangeListsBothSizes {}
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct SourceChange {
+    /// How the build changed the blob.
     // tsify declares a flattened named type as an interface that extends it, which TypeScript
-    // refuses for a union. Naming the type here makes tsify declare an intersection.
+    // rejects for a union. Naming the type here makes tsify declare an intersection.
     #[serde(flatten)]
     #[cfg_attr(feature = "tsify", tsify(type = "ChangeKind"))]
     pub kind: ChangeKind,
+    /// The number of bytes of the file made by the change.
     pub size: u64,
 }
 
@@ -159,13 +191,22 @@ pub struct SourceChange {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChangeKind {
+    /// An APK signed again by the build: its bytes up to `offset` come from the source, the
+    /// signature follows.
     SignatureCut {
+        /// The offset at which the bytes written by the signer start.
         offset: u64,
+        /// The bytes that the signer wrote.
         signature: ApkSignature,
     },
+    /// A jar whose dex files the build stores uncompressed and aligned to 4 bytes.
     DexImport {},
+    /// An APK whose entries the build writes again as signapk does, followed by the signature
+    /// from `offset`.
     AppImport {
+        /// The offset in the installed file at which the bytes written by the signer start.
         offset: u64,
+        /// The bytes that the signer wrote.
         signature: ApkSignature,
     },
 }
@@ -184,6 +225,8 @@ pub struct ApkSignature {
 }
 
 impl ApkSignature {
+    /// The number of bytes written by the signer: the records and the block, and the entries of the
+    /// central directory.
     #[must_use]
     pub fn written_len(&self) -> u64 {
         to_len(
@@ -193,37 +236,56 @@ impl ApkSignature {
     }
 }
 
+/// A file fetched by a phone to build an image, with where it comes from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FetchedFile<'a> {
+    /// Where the file comes from.
     pub origin: Origin<'a>,
+    /// The SHA-256 of the file.
     pub sha256: Sha256Digest,
+    /// The number of bytes of the file.
     pub size: u64,
 }
 
+/// Where a file fetched by a phone comes from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Origin<'a> {
+    /// A blob of a git repository.
     Source {
+        /// The git repository among the sources of the release.
         source: SourceIndex,
+        /// The path of the blob in the repository.
         path: &'a RepositoryPath,
     },
+    /// The free bytes of a built image, which the release publishes beside its manifest.
     FreeBytes {
+        /// The partition of the image.
         partition: &'a PartitionName,
     },
+    /// A file of a stock image.
     Stock {
+        /// The stock firmware among the sources of the release.
         source: SourceIndex,
+        /// The partition of the stock image.
         partition: &'a PartitionName,
+        /// The path of the file in the stock image.
         path: &'a ImagePath,
     },
+    /// A delta file of an edit, which the release publishes beside its manifest.
     Delta {
+        /// The SHA-256 of the delta file, used as its file name.
         sha256: &'a Sha256Digest,
     },
     /// The image of `partition`, published whole by the release beside its manifest.
     ShippedImage {
+        /// The partition of the image.
         partition: &'a PartitionName,
     },
     /// The whole image of `partition` in the image archive `source`.
     StockImage {
+        /// The image archive among the sources of the release.
         source: SourceIndex,
+        /// The partition of the image.
         partition: &'a PartitionName,
     },
     /// The metadata file of the uncompressed payload, which the release publishes beside its
@@ -258,6 +320,7 @@ impl Content {
         }
     }
 
+    /// The SHA-256 of the file in the image.
     #[must_use]
     pub fn sha256(&self) -> Sha256Digest {
         match self {
@@ -266,6 +329,7 @@ impl Content {
         }
     }
 
+    /// The number of bytes of the file in the image.
     #[must_use]
     pub fn size(&self) -> u64 {
         match self {
@@ -275,6 +339,7 @@ impl Content {
         }
     }
 
+    /// The file fetched by a phone for this file: the blob, or the stock file.
     #[must_use]
     pub fn fetched_file(&self) -> FetchedFile<'_> {
         match self {
@@ -298,6 +363,7 @@ impl Content {
         }
     }
 
+    /// The edit of the fetched file, none when the build did not edit it.
     #[must_use]
     pub fn edit(&self) -> Option<&Edit> {
         match self {
@@ -315,6 +381,8 @@ impl Content {
         }
     }
 
+    /// The delta file of the edit, none without an edit or for an edit whose pieces are in the
+    /// manifest.
     #[must_use]
     pub fn delta_file(&self) -> Option<FetchedFile<'_>> {
         match &self.edit()?.delta {
@@ -327,6 +395,8 @@ impl Content {
         }
     }
 
+    /// The files fetched by a phone for this file: the fetched file, then the delta file of its
+    /// edit.
     pub fn fetched_files(&self) -> impl Iterator<Item = FetchedFile<'_>> {
         [Some(self.fetched_file()), self.delta_file()]
             .into_iter()
@@ -334,23 +404,27 @@ impl Content {
     }
 }
 
+/// The bytes that the signer of an APK wrote. They are not empty and are written as Base64.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(try_from = "Base64Bytes", into = "Base64Bytes")]
 pub struct Signature(Base64Bytes);
 
 impl Signature {
+    /// The signature of `bytes`, none when `bytes` is empty.
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Option<Self> {
         Self::try_from(Base64Bytes::new(bytes)).ok()
     }
 
+    /// The bytes of the signature.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         self.0.as_bytes()
     }
 }
 
+/// A signature without bytes, which makes a release fail.
 #[derive(Debug)]
 pub struct EmptySignature;
 

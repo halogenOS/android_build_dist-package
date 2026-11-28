@@ -24,10 +24,22 @@ macro_rules! define_conversion {
     };
 }
 
-define_conversion!(usize_from_u16: u16 => usize);
-define_conversion!(usize_from_u32: u32 => usize);
-define_conversion!(u32_from_u16: u16 => u32);
-define_conversion!(u64_from_u32: u32 => u64);
+define_conversion!(
+    /// `value` as a `usize`, for an index or a length in memory.
+    usize_from_u16: u16 => usize
+);
+define_conversion!(
+    /// `value` as a `usize`, for an index or a length in memory.
+    usize_from_u32: u32 => usize
+);
+define_conversion!(
+    /// `value` as a `u32`.
+    u32_from_u16: u16 => u32
+);
+define_conversion!(
+    /// `value` as a `u64`.
+    u64_from_u32: u32 => u64
+);
 define_conversion!(
     /// The length or count of bytes in memory, as the `u64` that a `ByteSource` uses for sizes.
     to_len: usize => u64

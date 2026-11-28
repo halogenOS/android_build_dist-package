@@ -123,6 +123,7 @@ pub fn copy_body(
     })
 }
 
+/// One read of a body from start to end in steps chosen by the caller.
 pub struct BodyPass<'a> {
     reader: CheckedReader<'a>,
 }
@@ -139,11 +140,13 @@ impl<'a> BodyPass<'a> {
         })
     }
 
+    /// The offset in the body of the next byte delivered by the pass.
     #[must_use]
     pub fn next_byte(&self) -> u64 {
         self.reader.delivered()
     }
 
+    /// Whether the pass delivered every byte of the body.
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.reader.remaining() == 0

@@ -24,22 +24,30 @@ const BLOCK_SIZE: u32 = 4096;
 const BLOCK_LEN: u64 = u64_from_u32(BLOCK_SIZE);
 const CHUNK_LEN: usize = 2 * 1024 * 1024;
 
+/// A payload image as the release lists it.
 pub struct PayloadImage {
+    /// The partition written by the image.
     pub partition: PartitionName,
+    /// The length of the image in bytes.
     pub size: u64,
+    /// The SHA-256 digest of the image.
     pub sha256: Sha256Digest,
 }
 
 /// A payload image together with the source of its bytes.
 pub struct PayloadImageSource {
+    /// The image.
     pub image: PayloadImage,
+    /// The bytes of the image.
     pub source: Rc<dyn ByteSource>,
 }
 
+/// The chunk operations of each payload image, in the order of the images.
 pub struct PayloadOperations<'a> {
     partitions: Vec<PartitionOperations<'a>>,
 }
 
+/// The payload image of one partition with the chunk operations listed for it.
 pub struct PartitionOperations<'a> {
     image: PayloadImage,
     operations: &'a [ChunkOperation],
@@ -81,6 +89,7 @@ impl<'a> PayloadOperations<'a> {
         Ok(Self { partitions })
     }
 
+    /// The operations of each image, in the order of the images.
     pub fn partitions(&self) -> impl Iterator<Item = &PartitionOperations<'a>> {
         self.partitions.iter()
     }
@@ -95,6 +104,7 @@ impl<'a> PayloadOperations<'a> {
 }
 
 impl PartitionOperations<'_> {
+    /// The partition written by the image.
     #[must_use]
     pub fn partition(&self) -> &PartitionName {
         &self.image.partition
@@ -139,6 +149,7 @@ impl PartitionOperations<'_> {
     }
 }
 
+/// A chunk of a payload image together with the operation listed for it.
 #[derive(Clone, Copy)]
 pub struct ListedChunk<'a> {
     partition: &'a PartitionName,
@@ -147,6 +158,7 @@ pub struct ListedChunk<'a> {
 }
 
 impl ListedChunk<'_> {
+    /// The kind of the operation listed for the chunk.
     #[must_use]
     pub fn kind(self) -> ChunkOperationKind {
         self.operation.kind
@@ -170,8 +182,11 @@ impl ListedChunk<'_> {
     }
 }
 
+/// The bytes of a chunk of a payload image, with the operation listed for it.
 pub struct PayloadChunk<'a> {
+    /// The chunk and the operation listed for it.
     pub listed: ListedChunk<'a>,
+    /// The bytes of the chunk as read from the image, before its operation compresses them.
     pub bytes: Vec<u8>,
 }
 
@@ -201,6 +216,7 @@ pub(crate) struct Payload {
     signature_len: u32,
 }
 
+/// The bytes of a payload around its operation data.
 pub struct PayloadFraming {
     pub(crate) head: Vec<u8>,
     pub(crate) tail: Vec<u8>,
@@ -216,11 +232,13 @@ impl PayloadFraming {
         &self.head
     }
 
+    /// The payload header and the manifest, which the metadata signature signs.
     #[must_use]
     pub fn header_and_manifest(&self) -> &[u8] {
         &self.head[..self.metadata_len]
     }
 
+    /// The signatures message of the payload: the bytes after the operation data.
     #[must_use]
     pub fn tail(&self) -> &[u8] {
         &self.tail

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The reading and writing of a SHA-256 as text.
+
 use sha256::{DigestError, Sha256Digest};
 
 fn read(text: &str) -> Result<Sha256Digest, DigestError> {

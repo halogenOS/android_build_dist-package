@@ -11,7 +11,9 @@ use crate::format::{CHUNK_HEADER_LEN, ChunkHeader, ChunkType, FILE_HEADER_LEN, F
 /// The checked file header of a sparse image and its chunks in file order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SparseFile {
+    /// The file header.
     pub header: FileHeader,
+    /// The chunks, in the order of the file.
     pub chunks: Vec<SparseChunk>,
 }
 
@@ -27,9 +29,13 @@ impl SparseFile {
 /// One chunk of a sparse image, with the places of its header and its data in the file.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SparseChunk {
+    /// The type of the chunk.
     pub kind: ChunkType,
+    /// The number of blocks of the raw image represented by the chunk.
     pub blocks: u32,
+    /// The bytes of the chunk header in the file.
     pub header: Range<u64>,
+    /// The bytes of the data of the chunk in the file.
     pub data: Range<u64>,
 }
 
