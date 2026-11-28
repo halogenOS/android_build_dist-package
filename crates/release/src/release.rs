@@ -89,6 +89,43 @@ impl Image {
         }
     }
 
+    /// How a phone gets the bytes of the image.
+    #[must_use]
+    pub fn delivery(&self) -> ImageDelivery<'_> {
+        match self {
+            Self::Shipped { .. } | Self::Fetched { .. } => ImageDelivery::Streamed,
+            Self::Built(built) => ImageDelivery::Built(built),
+            Self::Stock { .. } => ImageDelivery::Waited,
+        }
+    }
+
+    /// The files from which the image of `partition` is made: the image itself when it is fetched
+    /// whole, the files of its build otherwise.
+    pub fn pieces<'a>(
+        &'a self,
+        partition: &'a PartitionName,
+    ) -> impl Iterator<Item = FetchedFile<'a>> {
+        let whole = |origin| FetchedFile {
+            origin,
+            sha256: self.sha256(),
+            size: self.size(),
+        };
+        let whole = match self {
+            Self::Shipped { .. } => Some(whole(Origin::ShippedImage { partition })),
+            Self::Fetched { blob } => Some(blob.fetched_file()),
+            Self::Stock { source, .. } => Some(whole(Origin::StockImage {
+                source: *source,
+                partition,
+            })),
+            Self::Built(_) => None,
+        };
+        let built = self
+            .built()
+            .into_iter()
+            .flat_map(move |built| built.fetched_files(partition));
+        whole.into_iter().chain(built)
+    }
+
     /// Each source that the image or a file in it is fetched from, with what is fetched from it.
     pub fn source_uses(&self) -> impl Iterator<Item = (SourceIndex, SourceUse)> {
         let whole = match self {
@@ -102,6 +139,17 @@ impl Image {
             .flat_map(|built| built.unfree_files.values().map(Content::source_use));
         whole.into_iter().chain(contents)
     }
+}
+
+/// How a phone gets the bytes of a payload image.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImageDelivery<'a> {
+    /// The image is one file, read while it arrives.
+    Streamed,
+    /// The image is built from its files once all of them are stored.
+    Built(&'a BuiltImage),
+    /// The image is one file of stock firmware, read once it is stored whole.
+    Waited,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -123,8 +171,18 @@ pub struct WrittenImage {
 }
 
 impl BuiltImage {
-    #[must_use]
-    pub fn free_bytes_file<'a>(&self, partition: &'a PartitionName) -> FetchedFile<'a> {
+    /// The files from which the image of `partition` is built: its free bytes, then each fetched
+    /// file and delta file of its unfree files. A file used by several of them comes once for each.
+    pub fn fetched_files<'a>(
+        &'a self,
+        partition: &'a PartitionName,
+    ) -> impl Iterator<Item = FetchedFile<'a>> {
+        [self.free_bytes_file(partition)]
+            .into_iter()
+            .chain(self.unfree_files.values().flat_map(Content::fetched_files))
+    }
+
+    fn free_bytes_file<'a>(&self, partition: &'a PartitionName) -> FetchedFile<'a> {
         FetchedFile {
             origin: Origin::FreeBytes { partition },
             sha256: self.free_bytes.sha256,
@@ -271,6 +329,25 @@ impl Release {
     #[must_use]
     pub fn parts(&self) -> &ReleaseParts {
         &self.0
+    }
+
+    /// Every file from which the payload is made: the metadata file of the uncompressed payload
+    /// when the release lists one, then the files of each payload image. A file used by several
+    /// images comes once for each.
+    pub fn payload_pieces(&self) -> impl Iterator<Item = FetchedFile<'_>> {
+        let parts = &self.0;
+        let metadata = parts
+            .package
+            .uncompressed_payload
+            .iter()
+            .map(|payload| FetchedFile {
+                origin: Origin::PayloadMetadata,
+                sha256: payload.metadata_file.sha256,
+                size: payload.metadata_file.size,
+            });
+        let images = payload_images(&parts.images, &parts.package.partitions)
+            .flat_map(|(partition, image)| image.pieces(partition));
+        metadata.chain(images)
     }
 
     /// The source at `index`, which a file of this release refers to.

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
 use crate::{
-    Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath, SourceUse, StockSpan,
+    Base64Bytes, Delta, Edit, ImagePath, PartitionName, ReleaseFile, RepositoryPath, SourceUse,
+    StockSpan,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
@@ -216,6 +217,33 @@ pub enum Origin<'a> {
     Delta {
         sha256: &'a Sha256Digest,
     },
+    /// The image of `partition`, published whole by the release beside its manifest.
+    ShippedImage {
+        partition: &'a PartitionName,
+    },
+    /// The whole image of `partition` in the image archive `source`.
+    StockImage {
+        source: SourceIndex,
+        partition: &'a PartitionName,
+    },
+    /// The metadata file of the uncompressed payload, which the release publishes beside its
+    /// manifest.
+    PayloadMetadata,
+}
+
+impl<'a> Origin<'a> {
+    /// The file published by the release beside its manifest for this origin, none for a file
+    /// that comes from a source.
+    #[must_use]
+    pub fn release_file(self) -> Option<ReleaseFile<'a>> {
+        match self {
+            Self::FreeBytes { partition } => Some(ReleaseFile::FreeBytes(partition)),
+            Self::Delta { sha256 } => Some(ReleaseFile::Delta(sha256)),
+            Self::ShippedImage { partition } => Some(ReleaseFile::Image(partition)),
+            Self::PayloadMetadata => Some(ReleaseFile::PayloadMetadata),
+            Self::Source { .. } | Self::Stock { .. } | Self::StockImage { .. } => None,
+        }
+    }
 }
 
 impl Content {

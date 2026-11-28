@@ -11,8 +11,6 @@ const MAX_NAME_LEN: usize = 255;
 
 const HTTPS_SCHEME: &str = "https://";
 
-const CERTIFICATE_LABEL: &str = "CERTIFICATE";
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextKind {
     PartitionName,
@@ -28,6 +26,9 @@ pub enum TextKind {
     PhonePartitionName,
     ProductName,
     RequiredValue,
+    ReleaseTag,
+    BuildKind,
+    PatchLevel,
 }
 
 impl TextKind {
@@ -59,6 +60,12 @@ impl TextKind {
             }
             Self::RequiredValue => "not be empty, and not be * alone",
             Self::OtaCertificate => "be one PEM document of a certificate, as RFC 7468 writes it",
+            Self::ReleaseTag => {
+                "be yyyyMMdd.HHmm.<build number>-<kind>, with a valid date and time, a build number \
+                 without leading zeros and a kind of tb, rcb or rb"
+            }
+            Self::BuildKind => "be tb, rcb or rb",
+            Self::PatchLevel => "be YYYY-MM-DD, with a valid date",
         }
     }
 }
@@ -79,6 +86,9 @@ impl fmt::Display for TextKind {
             Self::PhonePartitionName => "partition name on the phone",
             Self::ProductName => "product name",
             Self::RequiredValue => "required value",
+            Self::ReleaseTag => "release tag",
+            Self::BuildKind => "build kind",
+            Self::PatchLevel => "security patch level",
         })
     }
 }
@@ -214,11 +224,6 @@ name_type!(PhonePartitionName, |text| is_one_word(text)
     && !text.contains(':'));
 
 name_type!(ProductName, is_one_word);
-
-name_type!(OtaCertificate, |text| pem_rfc7468::decode_vec(
-    text.as_bytes()
-)
-.is_ok_and(|(label, _document)| label == CERTIFICATE_LABEL));
 
 impl ImagePath {
     #[must_use]

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use sha256::Sha256Digest;
 
-use crate::{BuiltImage, Content, FetchedFile, Origin, PartitionName};
+use crate::{BuiltImage, FetchedFile, Origin, PartitionName};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredFile<'a> {
@@ -125,11 +125,7 @@ fn distinct_files<'a>(
     image: &'a BuiltImage,
 ) -> BTreeMap<Sha256Digest, FetchedFile<'a>> {
     let mut files = BTreeMap::new();
-    let contents = image.unfree_files.values().flat_map(Content::fetched_files);
-    for fetched in [image.free_bytes_file(partition)]
-        .into_iter()
-        .chain(contents)
-    {
+    for fetched in image.fetched_files(partition) {
         let _first = files.entry(fetched.sha256).or_insert(fetched);
     }
     files

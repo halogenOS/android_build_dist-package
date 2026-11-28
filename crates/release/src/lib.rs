@@ -4,12 +4,16 @@
 #![forbid(unsafe_code)]
 
 mod content;
+mod date;
 mod delta;
 mod error;
 mod format_version;
 mod layout;
 mod lfs;
+mod ota_certificate;
 mod package;
+mod patch_level;
+mod publication;
 mod release;
 mod requirement;
 mod source;
@@ -29,15 +33,20 @@ pub use error::{OtherSlotUnwritable, ReleaseError, RequirementInOlderFormat};
 pub use format_version::FormatVersion;
 pub use git_commit::GitCommit;
 pub use layout::ReleaseFile;
-pub use lfs::{LFS_POINTER_START, lfs_pointer};
+pub use lfs::{
+    ContinuedTransfer, FileFacts, LFS_POINTER_START, RawFetch, ResumedFetch, lfs_pointer,
+};
+pub use ota_certificate::OtaCertificate;
 pub use package::{
     BuildFacts, BuildTime, BuildTimeError, ChunkOperation, ChunkOperationKind, Package,
     PackageFacts, PackageSignatures, PartitionBuild, Postinstall, SuperGroup, SuperPartition,
     UncompressedPayload,
 };
+pub use patch_level::PatchLevel;
+pub use publication::{BuildKind, ReleaseTag, title_device};
 pub use release::{
-    BuiltImage, ContentFault, FlashSlot, Image, Release, ReleaseParts, SourceFault, Step,
-    WrittenImage, payload_images,
+    BuiltImage, ContentFault, FlashSlot, Image, ImageDelivery, Release, ReleaseParts, SourceFault,
+    Step, WrittenImage, payload_images,
 };
 pub use requirement::{InvalidVariable, PhoneFact, RequiredValue, RequiredVariable, Requirement};
 pub use source::{GitRepository, Source, SourceUse};
@@ -45,7 +54,7 @@ pub use stock::StockPackage;
 pub use stock_span::{SpanEndsBeforeStart, StockSpan};
 pub use store::{BuiltImageFiles, BuiltImageStores, FileStore, StoredFile};
 pub use text::{
-    ImagePath, InvalidText, OtaCertificate, PartitionName, PhonePartitionName, ProductName,
-    PropertyValue, ReleaseName, RepositoryName, RepositoryPath, StockPackageAddress,
-    StockPackageName, SuperGroupName, TextKind,
+    ImagePath, InvalidText, PartitionName, PhonePartitionName, ProductName, PropertyValue,
+    ReleaseName, RepositoryName, RepositoryPath, StockPackageAddress, StockPackageName,
+    SuperGroupName, TextKind,
 };
