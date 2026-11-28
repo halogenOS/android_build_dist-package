@@ -5,6 +5,7 @@
 use std::error::Error;
 use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
 
 /// The parts of an archive, each following the one before it, as 7-Zip
 /// splits an archive into volumes.
@@ -75,6 +76,27 @@ impl<P> Seek for JoinedParts<P> {
         })?;
         Ok(self.position)
     }
+}
+
+/// The pieces of `range` of the archive that lie in each part, as the index of the part and the
+/// range in it, for parts as long as `part_lens` that follow one another.
+pub fn ranges_in_parts(
+    part_lens: &[u64],
+    range: Range<u64>,
+) -> impl Iterator<Item = (usize, Range<u64>)> {
+    part_lens
+        .iter()
+        .scan(0, |part_start, &len| {
+            let start = *part_start;
+            *part_start += len;
+            Some(start..start + len)
+        })
+        .enumerate()
+        .filter_map(move |(index, part)| {
+            let start = range.start.max(part.start);
+            let end = range.end.min(part.end);
+            (start < end).then(|| (index, start - part.start..end - part.start))
+        })
 }
 
 /// A part that could not be read, told apart by its type from data on

@@ -49,6 +49,7 @@ pub use error::ArchiveError;
 pub use forward_walk::{ForwardWalk, WalkedStarts};
 pub use image_ranges::ImageRanges;
 pub use image_reader::ImageReader;
+pub use joined_parts::ranges_in_parts;
 pub use reset_search::{DecoderStart, PieceLen, ResetSearch};
 
 use crate::block_coders::BlockCoders;
