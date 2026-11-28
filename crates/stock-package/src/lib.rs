@@ -20,7 +20,7 @@ use std::rc::Rc;
 use byte_io::ByteSource;
 use update_metadata::{DeltaArchiveManifest, FULL_PAYLOAD_MINOR_VERSION, PayloadMetadata};
 
-pub use archive::{PayloadEntry, find_payload_entry};
+pub use archive::{PackageArchive, PayloadEntry};
 pub use error::{CopyFileError, PackageArchiveError, PackageError};
 pub use files::{PartitionFile, PartitionFiles};
 pub use package_files::{PackageFile, PackageFiles};
@@ -42,7 +42,8 @@ pub(crate) struct StockPackage {
 
 impl StockPackage {
     pub(crate) fn open(package: Rc<dyn ByteSource>) -> Result<Self, PackageError> {
-        let payload = find_payload_entry(package)
+        let payload = PackageArchive::read(package)
+            .and_then(|archive| archive.payload_entry())
             .map_err(PackageError::Archive)?
             .bytes;
         let payload_start = payload.range().start;

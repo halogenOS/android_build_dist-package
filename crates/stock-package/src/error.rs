@@ -8,7 +8,7 @@ use byte_io::SourceError;
 use fs_read::FsReadError;
 use sha256::Sha256Digest;
 use update_metadata::MetadataReadError;
-use zip_records::ZipReadError;
+use zip_records::{EntryContentsError, ZipReadError};
 
 #[derive(Debug)]
 pub enum PackageError {
@@ -164,6 +164,10 @@ pub enum PackageArchiveError {
     Zip(ZipReadError),
     PayloadMissing,
     PayloadCompressed,
+    Contents {
+        name: String,
+        source: EntryContentsError,
+    },
 }
 
 impl fmt::Display for PackageArchiveError {
@@ -177,6 +181,9 @@ impl fmt::Display for PackageArchiveError {
             Self::PayloadCompressed => {
                 f.write_str("the package stores payload.bin compressed, not as it is")
             }
+            Self::Contents { name, source } => {
+                write!(f, "{name} in the package cannot be read: {source}")
+            }
         }
     }
 }
@@ -186,6 +193,7 @@ impl Error for PackageArchiveError {
         match self {
             Self::Read(source) => Some(source),
             Self::Zip(source) => Some(source),
+            Self::Contents { source, .. } => Some(source),
             Self::PayloadMissing | Self::PayloadCompressed => None,
         }
     }

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use alloc::vec::Vec;
-
 use crate::{END_RECORD, ONLY_DISK_NUMBER, ZIP64_MARK};
 
 /// The end record of a central directory, or none when a value needs ZIP64 records.

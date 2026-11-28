@@ -66,15 +66,15 @@ impl SignedUncompressedPayload {
     }
 
     fn from_source(package: &Rc<dyn ByteSource>) -> Result<Self, OtaPackageReadError> {
-        let mut archive = open_package_archive(package)?;
-        let certificate = read_certificate(&mut archive)?;
+        let archive = open_package_archive(package)?;
+        let certificate = read_certificate(&archive)?;
         let PackagePayload {
             bytes,
             partitions,
             metadata_signature,
             payload_signature,
             ..
-        } = read_signed_payload(package)?;
+        } = read_signed_payload(&archive)?;
         let payload: Rc<dyn ByteSource> = Rc::new(bytes);
         let sha256 = Sha256Digest::of_body(
             &SourceBody::new(Rc::clone(&payload)),

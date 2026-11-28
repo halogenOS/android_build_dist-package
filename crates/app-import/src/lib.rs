@@ -5,18 +5,13 @@
 
 mod error;
 
-use std::io::Read;
-
 pub use crate::error::AppImportError;
-use flate2::read::DeflateDecoder;
 use zip_records::{
-    CENTRAL_HEADER, CentralEntry, DATA_DESCRIPTOR, EMPTY_COMMENT_LEN, LOCAL_HEADER,
-    NO_INTERNAL_ATTRIBUTES, ONLY_DISK_NUMBER, ZIP64_MARK, read_entries,
+    CENTRAL_HEADER, CentralEntry, DATA_DESCRIPTOR, DEFLATED, EMPTY_COMMENT_LEN, EntryContents,
+    LOCAL_HEADER, NO_INTERNAL_ATTRIBUTES, ONLY_DISK_NUMBER, STORED, ZIP64_MARK, read_entries,
 };
 use zlib_deflate::{Level, deflate};
 
-const STORED: u16 = 0;
-const DEFLATED: u16 = 8;
 const STORED_VERSION: u16 = 10;
 const DEFLATED_VERSION: u16 = 20;
 const UTF8_FLAG: u16 = 0x800;
@@ -59,14 +54,16 @@ pub fn signed_apk_entries(apk: &[u8]) -> Result<SignedApkEntries, AppImportError
     };
     for (index, entry) in entries.iter().enumerate() {
         let first_extra: &[u8] = if index == 0 { &JAR_MAGIC } else { &[] };
-        match entry.method {
-            STORED => write_stored(&mut written, entry, first_extra)?,
-            DEFLATED => write_deflated(&mut written, entry, first_extra)?,
-            method => {
-                return Err(AppImportError::Method {
-                    name: entry.display_name(),
-                    method,
-                });
+        let contents = entry
+            .contents()
+            .map_err(|source| AppImportError::Contents {
+                name: entry.display_name(),
+                source,
+            })?;
+        match contents {
+            EntryContents::Stored(data) => write_stored(&mut written, entry, data, first_extra)?,
+            EntryContents::Deflated(data) => {
+                write_deflated(&mut written, entry, &data, first_extra)?;
             }
         }
     }
@@ -76,6 +73,7 @@ pub fn signed_apk_entries(apk: &[u8]) -> Result<SignedApkEntries, AppImportError
 fn write_stored(
     written: &mut SignedApkEntries,
     entry: &CentralEntry<'_>,
+    data: &[u8],
     first_extra: &[u8],
 ) -> Result<(), AppImportError> {
     let alignment = if entry.name.ends_with(LIBRARY_SUFFIX) {
@@ -104,7 +102,7 @@ fn write_stored(
     };
     let local_offset = local_offset(written, entry)?;
     put_local_header(&mut written.records, &header, entry.name, &extra);
-    written.records.extend_from_slice(entry.data);
+    written.records.extend_from_slice(data);
     put_directory_entry(
         &mut written.directory,
         &DirectoryFields {
@@ -121,19 +119,13 @@ fn write_stored(
 fn write_deflated(
     written: &mut SignedApkEntries,
     entry: &CentralEntry<'_>,
+    data: &[u8],
     first_extra: &[u8],
 ) -> Result<(), AppImportError> {
-    let name = || entry.display_name();
-    let mut data = Vec::new();
-    let _inflated_len = DeflateDecoder::new(entry.data)
-        .read_to_end(&mut data)
-        .map_err(|source| AppImportError::Inflate {
-            name: name(),
-            source,
-        })?;
-    let deflated = deflate(&data, Level::Nine);
-    let compressed_size =
-        u32::try_from(deflated.len()).map_err(|_| AppImportError::Zip64 { name: name() })?;
+    let deflated = deflate(data, Level::Nine);
+    let compressed_size = u32::try_from(deflated.len()).map_err(|_| AppImportError::Zip64 {
+        name: entry.display_name(),
+    })?;
     let header = LocalHeader {
         version: DEFLATED_VERSION,
         flags: UTF8_FLAG | DATA_DESCRIPTOR_FLAG,

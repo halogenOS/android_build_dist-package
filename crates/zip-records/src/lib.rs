@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-#![no_std]
 #![forbid(unsafe_code)]
 
-extern crate alloc;
-
+mod contents;
 mod end_record;
 mod read;
 
+pub use crate::contents::{EntryContents, EntryContentsError};
 pub use crate::end_record::end_record;
 pub use crate::read::{
     CentralDirectory, CentralEntry, CentralHeader, DirectoryEntry, ZipReadError,
@@ -32,6 +31,10 @@ pub const EMPTY_COMMENT_LEN: u16 = 0;
 pub const NO_INTERNAL_ATTRIBUTES: u16 = 0;
 /// The compression method of an entry whose data is stored as it is.
 pub const STORED: u16 = 0;
+/// The compression method of an entry whose data is deflated (section 4.4.5 of the .ZIP File Format
+/// Specification 6.3.10, <https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT>, checked
+/// 2026-11-28).
+pub const DEFLATED: u16 = 8;
 
 /// The fixed fields of an end of central directory record, before its comment.
 const END_RECORD_LEN: usize = 22;

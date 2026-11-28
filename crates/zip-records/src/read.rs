@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use alloc::string::String;
-use alloc::vec::Vec;
-use core::fmt;
+use std::fmt;
 
 use crate::{
     CENTRAL_HEADER, CENTRAL_HEADER_LEN, END_RECORD, END_RECORD_LEN, LOCAL_HEADER, LOCAL_HEADER_LEN,
@@ -53,6 +51,31 @@ pub struct CentralHeader<'a> {
     pub local_offset: u32,
 }
 
+impl<'a> CentralHeader<'a> {
+    /// The entry of this header with `data`, the data of the entry that follows its local header.
+    #[must_use]
+    pub fn entry(&self, data: &'a [u8]) -> CentralEntry<'a> {
+        CentralEntry {
+            creator_version: self.creator_version,
+            reader_version: self.reader_version,
+            flags: self.flags,
+            method: self.method,
+            modified_time: self.modified_time,
+            modified_date: self.modified_date,
+            crc32: self.crc32,
+            compressed_size: self.compressed_size,
+            uncompressed_size: self.uncompressed_size,
+            name: self.name,
+            name_len: self.name_len,
+            extra: self.extra,
+            comment: self.comment,
+            comment_len: self.comment_len,
+            external_attributes: self.external_attributes,
+            data,
+        }
+    }
+}
+
 impl CentralEntry<'_> {
     #[must_use]
     pub fn display_name(&self) -> String {
@@ -81,7 +104,7 @@ impl fmt::Display for ZipReadError {
     }
 }
 
-impl core::error::Error for ZipReadError {}
+impl std::error::Error for ZipReadError {}
 
 /// An entry of a central directory, with the bytes of its name, extra field and comment.
 pub struct DirectoryEntry<'a> {
@@ -216,7 +239,7 @@ fn read_end_record(tail: &[u8]) -> Result<EndRecord<'_>, ZipReadError> {
 /// Fails when an entry ends past the end of `entries`.
 pub fn read_directory_entries(entries: &[u8]) -> Result<Vec<DirectoryEntry<'_>>, ZipReadError> {
     let mut fields = Fields { rest: entries };
-    core::iter::from_fn(|| (!fields.rest.is_empty()).then(|| read_directory_entry(&mut fields)))
+    std::iter::from_fn(|| (!fields.rest.is_empty()).then(|| read_directory_entry(&mut fields)))
         .collect()
 }
 
@@ -253,24 +276,7 @@ fn read_central_entry<'a>(
     let local_offset = to_usize(header.local_offset);
     let data_start = local_offset + local_data_offset(Fields::at(jar, local_offset)?.rest)?;
     let data = Fields::at(jar, data_start)?.take(to_usize(header.compressed_size))?;
-    Ok(CentralEntry {
-        creator_version: header.creator_version,
-        reader_version: header.reader_version,
-        flags: header.flags,
-        method: header.method,
-        modified_time: header.modified_time,
-        modified_date: header.modified_date,
-        crc32: header.crc32,
-        compressed_size: header.compressed_size,
-        uncompressed_size: header.uncompressed_size,
-        name: header.name,
-        name_len: header.name_len,
-        extra: header.extra,
-        comment: header.comment,
-        comment_len: header.comment_len,
-        external_attributes: header.external_attributes,
-        data,
-    })
+    Ok(header.entry(data))
 }
 
 fn read_central_header<'a>(fields: &mut Fields<'a>) -> Result<CentralHeader<'a>, ZipReadError> {
@@ -318,7 +324,7 @@ fn read_central_header<'a>(fields: &mut Fields<'a>) -> Result<CentralHeader<'a>,
     })
 }
 
-fn to_usize(value: u32) -> usize {
+pub(crate) fn to_usize(value: u32) -> usize {
     usize::try_from(value).expect("a 32-bit field fits the address space of the targets")
 }
 

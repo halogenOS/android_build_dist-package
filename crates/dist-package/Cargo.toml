@@ -29,7 +29,6 @@ serde_json.workspace = true
 sha256.workspace = true
 sparse-image.workspace = true
 stock-package.workspace = true
-zip.workspace = true
 zip-records.workspace = true
 
 [lints]

@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
-use std::io::{self, Read};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -20,14 +19,12 @@ use release::{
     PartitionName, Signature,
 };
 use sha256::Sha256Digest;
-use zip::ZipArchive;
-use zip::result::ZipError;
 
 use crate::error::CommandError;
 use crate::files::open_file;
 use crate::ota_package_read::{
-    OtaPackageReadError, PackagePayload, open_package_archive, read_certificate,
-    read_signed_payload,
+    OtaPackageReadError, PackagePayload, open_package_archive, read_certificate, read_entry,
+    read_required_entry, read_signed_payload,
 };
 use crate::partition_check::{SignedPartition, check_partitions};
 use crate::written_bytes::{RewriteFailure, WrittenBytes};
@@ -65,31 +62,31 @@ impl SignedPackage {
             &mut Scratch::new(READ_PIECE_LEN),
         )
         .map_err(OtaPackageReadError::Read)?;
-        let mut archive = open_package_archive(package)?;
+        let archive = open_package_archive(package)?;
         let whole_file_signature =
-            comment_signature(archive.comment()).map_err(OtaPackageReadError::Signatures)?;
+            comment_signature(archive.comment().map_err(OtaPackageReadError::Archive)?)
+                .map_err(OtaPackageReadError::Signatures)?;
         let entries = archive
-            .file_names_raw()
-            .map(|name| String::from_utf8_lossy(name).into_owned())
-            .collect();
-        let certificate = read_certificate(&mut archive)?;
-        let mut copied_entry = |name| copied_entry(&mut archive, name);
+            .entry_names()
+            .map_err(OtaPackageReadError::Archive)?;
+        let certificate = read_certificate(&archive)?;
+        let copied_entry =
+            |name| read_entry(&archive, name).map(|bytes| bytes.map(Base64Bytes::new));
         let (apex_info, care_map, avb_public_key) = (
             copied_entry(APEX_INFO_ENTRY)?,
             copied_entry(CARE_MAP_ENTRY)?,
             copied_entry(AVB_PUBLIC_KEY_ENTRY)?,
         );
-        let metadata = copied_entry(METADATA_PROTO_ENTRY)?
-            .ok_or(OtaPackageReadError::Zip(ZipError::FileNotFound))?;
+        let metadata = read_required_entry(&archive, METADATA_PROTO_ENTRY)?;
         let partition_builds =
-            read_partition_builds(metadata.as_bytes()).map_err(SignedPackageError::Metadata)?;
+            read_partition_builds(&metadata).map_err(SignedPackageError::Metadata)?;
         let PackagePayload {
             crc32,
             partitions,
             metadata_signature,
             payload_signature,
             ..
-        } = read_signed_payload(package)?;
+        } = read_signed_payload(&archive)?;
         Ok(Self {
             certificate,
             apex_info,
@@ -150,22 +147,6 @@ impl SignedPackage {
             .map_err(|difference| rewrite(RewriteFailure::Bytes(difference)))?;
         Ok(package)
     }
-}
-
-fn copied_entry<R: Read + io::Seek>(
-    archive: &mut ZipArchive<R>,
-    name: &str,
-) -> Result<Option<Base64Bytes>, OtaPackageReadError> {
-    let mut entry = match archive.by_name(name) {
-        Ok(entry) => entry,
-        Err(ZipError::FileNotFound) => return Ok(None),
-        Err(source) => return Err(OtaPackageReadError::Zip(source)),
-    };
-    let mut bytes = Vec::new();
-    let _len = entry
-        .read_to_end(&mut bytes)
-        .map_err(|source| OtaPackageReadError::Zip(ZipError::Io(source)))?;
-    Ok(Some(Base64Bytes::new(bytes)))
 }
 
 #[derive(Debug)]

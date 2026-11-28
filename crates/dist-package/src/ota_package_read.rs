@@ -3,39 +3,47 @@
 
 use std::error::Error;
 use std::fmt;
-use std::io::{BufReader, Read};
 use std::rc::Rc;
 use std::str::FromStr;
 
-use byte_io::{ByteSource, SliceSource, SourceCursor, SourceError};
+use byte_io::{ByteSource, SliceSource, SourceError};
 use ota_package::{CERTIFICATE_ENTRY, SignedPayload, SignedReadError, chunk_operations};
 use release::{InvalidText, OtaCertificate, Signature};
 use sha256::Sha256Digest;
-use stock_package::{PackageArchiveError, PayloadEntry, find_payload_entry};
-use zip::ZipArchive;
-use zip::result::ZipError;
+use stock_package::{PackageArchive, PackageArchiveError, PayloadEntry};
 
 use crate::partition_check::{PayloadPartition, SignedPartition};
-
-pub(crate) type PackageArchive = ZipArchive<BufReader<SourceCursor>>;
 
 pub(crate) fn open_package_archive(
     package: &Rc<dyn ByteSource>,
 ) -> Result<PackageArchive, OtaPackageReadError> {
-    ZipArchive::new(BufReader::new(SourceCursor::new(Rc::clone(package))))
-        .map_err(OtaPackageReadError::Zip)
+    PackageArchive::read(Rc::clone(package)).map_err(OtaPackageReadError::Archive)
+}
+
+/// The file of the entry `name` of `archive`, none when the archive does not have such an entry.
+pub(crate) fn read_entry(
+    archive: &PackageArchive,
+    name: &'static str,
+) -> Result<Option<Vec<u8>>, OtaPackageReadError> {
+    archive
+        .read_entry(name)
+        .map_err(OtaPackageReadError::Archive)
+}
+
+/// The file of the entry `name` of `archive`, which every OTA package has.
+pub(crate) fn read_required_entry(
+    archive: &PackageArchive,
+    name: &'static str,
+) -> Result<Vec<u8>, OtaPackageReadError> {
+    read_entry(archive, name)?.ok_or(OtaPackageReadError::EntryMissing { name })
 }
 
 pub(crate) fn read_certificate(
-    archive: &mut PackageArchive,
+    archive: &PackageArchive,
 ) -> Result<OtaCertificate, OtaPackageReadError> {
-    let mut certificate = String::new();
-    let _certificate_len = archive
-        .by_name(CERTIFICATE_ENTRY)
-        .map_err(OtaPackageReadError::Zip)?
-        .read_to_string(&mut certificate)
-        .map_err(|source| OtaPackageReadError::Zip(ZipError::Io(source)))?;
-    OtaCertificate::from_str(&certificate).map_err(OtaPackageReadError::Certificate)
+    let certificate = read_required_entry(archive, CERTIFICATE_ENTRY)?;
+    OtaCertificate::from_str(&String::from_utf8_lossy(&certificate))
+        .map_err(OtaPackageReadError::Certificate)
 }
 
 pub(crate) struct PackagePayload {
@@ -46,13 +54,14 @@ pub(crate) struct PackagePayload {
     pub(crate) payload_signature: Signature,
 }
 
-/// The payload entry of the OTA package `package`, with the partitions and the signatures listed
+/// The payload entry of the OTA package of `archive`, with the partitions and the signatures listed
 /// by the payload.
 pub(crate) fn read_signed_payload(
-    package: &Rc<dyn ByteSource>,
+    archive: &PackageArchive,
 ) -> Result<PackagePayload, OtaPackageReadError> {
-    let PayloadEntry { bytes, crc32 } =
-        find_payload_entry(Rc::clone(package)).map_err(OtaPackageReadError::Archive)?;
+    let PayloadEntry { bytes, crc32 } = archive
+        .payload_entry()
+        .map_err(OtaPackageReadError::Archive)?;
     let SignedPayload {
         manifest,
         metadata_signature,
@@ -87,7 +96,7 @@ pub(crate) fn read_signed_payload(
 pub(crate) enum OtaPackageReadError {
     Read(SourceError),
     Archive(PackageArchiveError),
-    Zip(ZipError),
+    EntryMissing { name: &'static str },
     Certificate(InvalidText),
     Signatures(SignedReadError),
 }
@@ -97,7 +106,7 @@ impl fmt::Display for OtaPackageReadError {
         match self {
             Self::Read(source) => write!(f, "it cannot be read: {source}"),
             Self::Archive(source) => source.fmt(f),
-            Self::Zip(source) => write!(f, "it is not an OTA package: {source}"),
+            Self::EntryMissing { name } => write!(f, "it is not an OTA package: it has no {name}"),
             Self::Certificate(source) => write!(f, "{CERTIFICATE_ENTRY}: {source}"),
             Self::Signatures(source) => source.fmt(f),
         }
@@ -109,9 +118,9 @@ impl Error for OtaPackageReadError {
         match self {
             Self::Read(source) => Some(source),
             Self::Archive(source) => Some(source),
-            Self::Zip(source) => Some(source),
             Self::Certificate(source) => Some(source),
             Self::Signatures(source) => Some(source),
+            Self::EntryMissing { .. } => None,
         }
     }
 }

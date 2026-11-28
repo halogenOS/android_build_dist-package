@@ -44,7 +44,6 @@ dependencies = [
 name = "app-import"
 version = "0.1.0"
 dependencies = [
- "flate2",
  "zip-records",
  "zlib-deflate",
 ]
@@ -302,7 +301,6 @@ dependencies = [
  "sha256",
  "sparse-image",
  "stock-package",
- "zip",
  "zip-records",
 ]
 
@@ -1129,6 +1127,9 @@ dependencies = [
 [[package]]
 name = "zip-records"
 version = "0.1.0"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "zlib-deflate"
