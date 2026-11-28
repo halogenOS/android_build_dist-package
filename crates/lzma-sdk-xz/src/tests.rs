@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::io::Read;
-
 use super::*;
 
 fn sample(len: usize, seed: u64) -> Vec<u8> {
@@ -37,11 +35,7 @@ fn sample(len: usize, seed: u64) -> Vec<u8> {
 }
 
 fn decompress(stream: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let _len = lzma_rust2::XzReader::new(stream, false)
-        .read_to_end(&mut out)
-        .unwrap();
-    out
+    super::decompress(stream, u64::MAX).unwrap()
 }
 
 #[test]

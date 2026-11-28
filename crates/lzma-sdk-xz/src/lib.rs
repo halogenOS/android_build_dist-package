@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! xz compression of an input into LZMA2 chunks with the dictionary of level 6.
+//! xz compression of an input into LZMA2 chunks with the dictionary of level 6, and the reading of
+//! an xz stream of LZMA2 blocks.
 
 #![forbid(unsafe_code)]
 
@@ -15,12 +16,15 @@ mod model;
 mod optimum;
 mod price;
 mod range_encoder;
+mod read;
 
 #[cfg(test)]
 mod tests;
 
 use std::error::Error;
 use std::fmt;
+
+pub use crate::read::{DecompressError, StreamPart, decompress};
 
 const LEVEL_6_DICT_SIZE: u32 = 1 << 26;
 const MIN_REDUCED_DICT_SIZE: u32 = 1 << 12;

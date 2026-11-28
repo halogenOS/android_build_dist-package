@@ -8,10 +8,10 @@ license.workspace = true
 
 [dependencies]
 byte-io.workspace = true
+crc.workspace = true
 crc32fast.workspace = true
-
-[dev-dependencies]
 lzma-rust2.workspace = true
+sha256.workspace = true
 
 [lints]
 workspace = true

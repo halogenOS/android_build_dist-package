@@ -1,6 +1,11 @@
 {
   "workspace": true,
-  "workspace_excludes": ["apk-signature", "dist-package", "lzma-sdk-xz", "ota-package", "sbom"],
+  "workspace_excludes": ["apk-signature", "dist-package", "ota-package", "sbom"],
+  "package": {
+    "sha256": {
+      "patch": "crates/sha256/patches/Android.bp.diff"
+    }
+  },
   "run_cargo": false,
   "tests": false
 }

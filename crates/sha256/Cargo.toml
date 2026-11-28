@@ -10,9 +10,11 @@ tsify = ["dep:tsify", "dep:wasm-bindgen"]
 [dependencies]
 byte-io.workspace = true
 serde.workspace = true
-sha2.workspace = true
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
+
+[target.'cfg(not(bssl_crypto))'.dependencies]
+sha2.workspace = true
 
 [lints]
 workspace = true

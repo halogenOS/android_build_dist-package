@@ -4,11 +4,16 @@
 use std::fmt;
 use std::str::FromStr;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
 use crate::{InvalidText, TextKind};
 
-const CERTIFICATE_LABEL: &str = "CERTIFICATE";
+/// The lines around the Base64 text of a certificate in a PEM document (RFC 7468, section 5.1,
+/// <https://www.rfc-editor.org/rfc/rfc7468#section-5.1>, checked on 2026-11-28).
+const BEGIN_LINE: &str = "-----BEGIN CERTIFICATE-----";
+const END_LINE: &str = "-----END CERTIFICATE-----";
 
 /// The certificate of the key that signs the OTA package, as one PEM document of a certificate
 /// (RFC 7468), with the DER bytes encoded by the document.
@@ -37,17 +42,26 @@ impl FromStr for OtaCertificate {
     type Err = InvalidText;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        match pem_rfc7468::decode_vec(text.as_bytes()) {
-            Ok((CERTIFICATE_LABEL, der)) => Ok(Self {
+        der_of_pem(text)
+            .map(|der| Self {
                 pem: text.to_owned(),
                 der,
-            }),
-            Ok(_) | Err(_) => Err(InvalidText {
+            })
+            .ok_or_else(|| InvalidText {
                 kind: TextKind::OtaCertificate,
                 text: text.to_owned(),
-            }),
-        }
+            })
     }
+}
+
+/// The DER bytes of a PEM document of one certificate: the begin line, the lines of the Base64
+/// text and the end line, ended by LF or CRLF.
+fn der_of_pem(text: &str) -> Option<Vec<u8>> {
+    let mut lines = text.lines();
+    let (Some(BEGIN_LINE), Some(END_LINE)) = (lines.next(), lines.next_back()) else {
+        return None;
+    };
+    STANDARD.decode(lines.collect::<String>()).ok()
 }
 
 impl TryFrom<String> for OtaCertificate {

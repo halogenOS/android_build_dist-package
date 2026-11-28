@@ -25,7 +25,7 @@ rust_library {
         "libbyte_io",
         "libbzip2_rs",
         "libfs_read",
-        "liblzma_rust2",
+        "liblzma_sdk_xz",
         "libsha256",
         "libupdate_metadata",
         "libzip_records",

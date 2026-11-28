@@ -4,6 +4,10 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg_attr(bssl_crypto, path = "bssl_crypto_hasher.rs")]
+#[cfg_attr(not(bssl_crypto), path = "sha2_hasher.rs")]
+mod hasher;
+
 use std::error::Error;
 use std::fmt;
 use std::io;
@@ -11,7 +15,8 @@ use std::str::FromStr;
 
 use byte_io::{Body, Scratch, SourceError, visit_pieces};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+
+use crate::hasher::Hasher;
 
 const DIGEST_LEN: usize = 32;
 const TEXT_LEN: usize = 2 * DIGEST_LEN;
@@ -38,7 +43,9 @@ impl Sha256Digest {
     /// The SHA-256 of `bytes`.
     #[must_use]
     pub fn of(bytes: &[u8]) -> Self {
-        Self(Sha256::digest(bytes).into())
+        let mut digest = RunningDigest::default();
+        digest.update(bytes);
+        digest.finish()
     }
 
     /// The SHA-256 of the bytes of `body`.
@@ -63,8 +70,14 @@ impl Sha256Digest {
 }
 
 /// The SHA-256 of bytes that arrive in pieces.
-#[derive(Clone, Default)]
-pub struct RunningDigest(Sha256);
+#[derive(Clone)]
+pub struct RunningDigest(Hasher);
+
+impl Default for RunningDigest {
+    fn default() -> Self {
+        Self(Hasher::new())
+    }
+}
 
 impl RunningDigest {
     /// Adds `piece` to the bytes of the checksum.
@@ -75,7 +88,7 @@ impl RunningDigest {
     /// The SHA-256 of all pieces added so far.
     #[must_use]
     pub fn finish(self) -> Sha256Digest {
-        Sha256Digest(self.0.finalize().into())
+        Sha256Digest(self.0.digest())
     }
 }
 

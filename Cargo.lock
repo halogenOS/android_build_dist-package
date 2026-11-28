@@ -61,12 +61,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
-name = "base64ct"
-version = "1.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
-
-[[package]]
 name = "bitflags"
 version = "2.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -593,17 +587,16 @@ name = "lzma-rust2"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890"
-dependencies = [
- "sha2",
-]
 
 [[package]]
 name = "lzma-sdk-xz"
 version = "0.1.0"
 dependencies = [
  "byte-io",
+ "crc",
  "crc32fast",
  "lzma-rust2",
+ "sha256",
 ]
 
 [[package]]
@@ -659,15 +652,6 @@ dependencies = [
  "zip",
  "zip-records",
  "zlib-deflate",
-]
-
-[[package]]
-name = "pem-rfc7468"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
-dependencies = [
- "base64ct",
 ]
 
 [[package]]
@@ -765,13 +749,13 @@ checksum = "dc897dd8d9e8bd1ed8cdad82b5966c3e0ecae09fb1907d58efaa013543185d0a"
 name = "release"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "blob-fixups",
  "byte-delta",
  "byte-io",
  "chrono",
  "counted",
  "git-commit",
- "pem-rfc7468",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -924,7 +908,7 @@ dependencies = [
  "byte-io",
  "bzip2-rs",
  "fs-read",
- "lzma-rust2",
+ "lzma-sdk-xz",
  "prost",
  "sha256",
  "stock-package",

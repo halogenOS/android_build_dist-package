@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: The halogenOS Project
+# SPDX-License-Identifier: GPL-3.0-only
+--- a/Android.bp
++++ b/Android.bp
+@@ -21,7 +21,9 @@
+     cargo_pkg_version: "0.1.0",
+     crate_root: "src/lib.rs",
+     edition: "2024",
++    cfgs: ["bssl_crypto"],
+     rustlibs: [
++        "libbssl_crypto",
+         "libbyte_io",
+         "libserde",
+     ],

@@ -11,16 +11,17 @@ use update_metadata::ReplaceKind;
 
 fn decode(kind: ReplaceKind, data: &[u8], limit: u64) -> io::Result<Vec<u8>> {
     let limit = limit.saturating_add(1);
+    match kind {
+        ReplaceKind::Replace => read_up_to(data, limit),
+        ReplaceKind::ReplaceBz => read_up_to(bzip2_rs::DecoderReader::new(data), limit),
+        ReplaceKind::ReplaceXz => lzma_sdk_xz::decompress(data, limit)
+            .map_err(|source| io::Error::new(io::ErrorKind::InvalidData, source)),
+    }
+}
+
+fn read_up_to(reader: impl Read, limit: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    let _read: usize = match kind {
-        ReplaceKind::Replace => data.take(limit).read_to_end(&mut bytes),
-        ReplaceKind::ReplaceBz => bzip2_rs::DecoderReader::new(data)
-            .take(limit)
-            .read_to_end(&mut bytes),
-        ReplaceKind::ReplaceXz => lzma_rust2::XzReader::new(data, false)
-            .take(limit)
-            .read_to_end(&mut bytes),
-    }?;
+    let _read: usize = reader.take(limit).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 

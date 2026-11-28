@@ -10,7 +10,7 @@ license.workspace = true
 byte-io.workspace = true
 bzip2-rs.workspace = true
 fs-read.workspace = true
-lzma-rust2.workspace = true
+lzma-sdk-xz.workspace = true
 prost = { workspace = true, optional = true }
 sha256.workspace = true
 update-metadata.workspace = true
