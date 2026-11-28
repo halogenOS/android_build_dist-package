@@ -19,8 +19,8 @@ mod writer;
 use std::io::Write;
 use std::rc::Rc;
 
-use byte_io::{Body, ByteSource};
-use release::{Content, Delta, ImagePath, WrittenImage};
+use byte_io::{Body, ByteSource, SourceBody};
+use release::{BuiltImage, Content, Delta, ImagePath, WrittenImage};
 use sha256::Sha256Digest;
 
 use crate::content::unfree_content;
@@ -31,7 +31,7 @@ use crate::writer::ImageWriter;
 pub use crate::app_import::AppImportApkError;
 pub use crate::delta::DeltaError;
 pub use crate::dex_import::DexImportJarError;
-pub use crate::error::ImageBuildError;
+pub use crate::error::{ImageBuildError, StoredImageBuildError};
 pub use crate::masked::{MaskedImage, mask_unfree_data};
 pub use crate::signed::{SignatureCutError, SignatureError};
 pub use crate::stock::StockFixupError;
@@ -103,13 +103,66 @@ pub fn build_image(
     out: &mut dyn Write,
     on_progress: &mut dyn FnMut(u64),
 ) -> Result<WrittenImage, ImageBuildError> {
+    build_image_from(0, free_bytes, files, out, on_progress)
+}
+
+/// Writes the bytes of the image of [`build_image`] from the byte at `start` on, and reports the
+/// offset in the image up to which it is made to `on_progress`. The result is the SHA-256 and the
+/// size of the bytes written to `out`.
+///
+/// # Errors
+///
+/// Fails as [`build_image`].
+pub fn build_image_from(
+    start: u64,
+    free_bytes: Rc<dyn ByteSource>,
+    files: &[FileToFill<'_>],
+    out: &mut dyn Write,
+    on_progress: &mut dyn FnMut(u64),
+) -> Result<WrittenImage, ImageBuildError> {
     let image = sparse_image::raw_image(free_bytes).map_err(ImageBuildError::SparseHeaders)?;
     let places = find_places(&image, files)?;
     let contents = files
         .iter()
         .map(unfree_content)
         .collect::<Result<Vec<_>, _>>()?;
-    let mut writer = ImageWriter::new(&*image, out, on_progress);
+    let mut writer = ImageWriter::new(&*image, start, out, on_progress);
     writer.write_places(files, &contents, &places)?;
     writer.finish()
+}
+
+/// Writes `image` from the byte at `start` on, as [`build_image_from`] does, with its free bytes, its
+/// fetched files and the delta files of its edits read from the files that `stored_file` finds by
+/// their SHA-256.
+///
+/// # Errors
+///
+/// Fails with the error of `stored_file` when it finds no file, and otherwise as [`build_image`].
+pub fn build_stored_image<E>(
+    start: u64,
+    image: &BuiltImage,
+    stored_file: impl Fn(&Sha256Digest) -> Result<Rc<dyn ByteSource>, E>,
+    out: &mut dyn Write,
+    on_progress: &mut dyn FnMut(u64),
+) -> Result<WrittenImage, StoredImageBuildError<E>> {
+    let files = image
+        .unfree_files
+        .iter()
+        .map(|(path, content)| {
+            FileToFill::new(
+                path,
+                content,
+                stored_file(&content.fetched_file().sha256)?,
+                |sha256| {
+                    stored_file(sha256)
+                        .map(|file| -> Rc<dyn Body> { Rc::new(SourceBody::new(file)) })
+                },
+            )
+        })
+        .collect::<Result<Vec<_>, E>>()
+        .map_err(StoredImageBuildError::StoredFile)?;
+    let free_bytes =
+        stored_file(&image.free_bytes.sha256).map_err(StoredImageBuildError::StoredFile)?;
+    build_image_from(start, free_bytes, &files, out, on_progress)
+        .map_err(StoredImageBuildError::Build)
 }

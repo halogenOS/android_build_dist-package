@@ -14,25 +14,31 @@ use crate::content_window::ContentWindow;
 use crate::places::Place;
 use crate::{FileToFill, ImageBuildError};
 
+/// Writes the bytes of an image from `start` on to `out`. The bytes before `start` are not read
+/// where they can be skipped, and are dropped where they are made together with later bytes.
 pub(crate) struct ImageWriter<'a> {
     image: &'a dyn ByteSource,
+    start: u64,
     out: &'a mut dyn Write,
     digest: RunningDigest,
-    written: u64,
+    /// The offset in the image of the next byte made by the writer.
+    position: u64,
     on_progress: &'a mut dyn FnMut(u64),
 }
 
 impl<'a> ImageWriter<'a> {
     pub(crate) fn new(
         image: &'a dyn ByteSource,
+        start: u64,
         out: &'a mut dyn Write,
         on_progress: &'a mut dyn FnMut(u64),
     ) -> Self {
         Self {
             image,
+            start,
             out,
             digest: RunningDigest::default(),
-            written: 0,
+            position: 0,
             on_progress,
         }
     }
@@ -49,6 +55,10 @@ impl<'a> ImageWriter<'a> {
         }
         let mut windows: Vec<Option<ContentWindow<'_>>> = files.iter().map(|_| None).collect();
         for place in places {
+            if place.run.image_range().end <= self.start {
+                places_left[place.file] -= 1;
+                continue;
+            }
             let file = &files[place.file];
             let content_error = |source| ImageBuildError::Content {
                 path: file.path.clone(),
@@ -73,16 +83,24 @@ impl<'a> ImageWriter<'a> {
         self.copy_free_bytes(self.image.len())?;
         Ok(WrittenImage {
             sha256: self.digest.finish(),
-            size: self.written,
+            size: self.position.saturating_sub(self.start),
         })
     }
 
+    /// Moves past the bytes up to `end` that lie before the start, without making them.
+    fn skip_before_start(&mut self, end: u64) {
+        if self.position < self.start {
+            self.position = self.start.min(end);
+        }
+    }
+
     fn copy_free_bytes(&mut self, end: u64) -> Result<(), ImageBuildError> {
+        self.skip_before_start(end);
         let mut buffer = vec![0; READ_PIECE_LEN.get()];
-        while self.written < end {
-            let piece = &mut buffer[..clamp_len(end - self.written, READ_PIECE_LEN.get())];
+        while self.position < end {
+            let piece = &mut buffer[..clamp_len(end - self.position, READ_PIECE_LEN.get())];
             self.image
-                .read_at(self.written, piece)
+                .read_at(self.position, piece)
                 .map_err(ImageBuildError::ReadFreeBytes)?;
             self.write(piece)?;
         }
@@ -102,8 +120,9 @@ impl<'a> ImageWriter<'a> {
         let run = place.run;
         match run.coding {
             RunCoding::Plain => {
+                self.skip_before_start(run.image_offset + run.len);
                 let end = run.file_offset + run.len;
-                let mut at = run.file_offset;
+                let mut at = run.file_offset + (self.position - run.image_offset);
                 while at < end {
                     let piece_len = clamp_len(end - at, READ_PIECE_LEN.get());
                     let piece = window.range(at, piece_len).map_err(content_error)?;
@@ -141,11 +160,15 @@ impl<'a> ImageWriter<'a> {
         }
     }
 
+    /// Writes the part of `bytes`, the bytes of the image at the position, that lies from the start
+    /// on.
     fn write(&mut self, bytes: &[u8]) -> Result<(), ImageBuildError> {
-        self.out.write_all(bytes).map_err(ImageBuildError::Output)?;
-        self.digest.update(bytes);
-        self.written += to_len(bytes.len());
-        (self.on_progress)(self.written);
+        let before_start = clamp_len(self.start.saturating_sub(self.position), bytes.len());
+        let kept = &bytes[before_start..];
+        self.out.write_all(kept).map_err(ImageBuildError::Output)?;
+        self.digest.update(kept);
+        self.position += to_len(bytes.len());
+        (self.on_progress)(self.position);
         Ok(())
     }
 }

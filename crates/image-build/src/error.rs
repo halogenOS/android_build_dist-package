@@ -164,3 +164,31 @@ impl Error for ImageBuildError {
         }
     }
 }
+
+/// A failure of [`crate::build_stored_image`]: the lookup of a stored file of the image, or the
+/// build.
+#[derive(Debug)]
+pub enum StoredImageBuildError<E> {
+    StoredFile(E),
+    Build(ImageBuildError),
+}
+
+impl<E: fmt::Display> fmt::Display for StoredImageBuildError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::StoredFile(source) => {
+                write!(f, "a stored file of the image is missing: {source}")
+            }
+            Self::Build(source) => source.fmt(f),
+        }
+    }
+}
+
+impl<E: Error + 'static> Error for StoredImageBuildError<E> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::StoredFile(source) => Some(source),
+            Self::Build(source) => Some(source),
+        }
+    }
+}
