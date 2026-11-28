@@ -8,7 +8,7 @@ use flate2::write::DeflateEncoder;
 use flate2::{Compression, Crc};
 use sha256::Sha256Digest;
 
-use crate::LOCAL_HEADER_SIGNATURE;
+const LOCAL_HEADER_SIGNATURE: [u8; 4] = *b"PK\x03\x04";
 
 const ZIP_VERSION: u16 = 20;
 

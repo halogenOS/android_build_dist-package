@@ -4,9 +4,9 @@
 use std::error::Error;
 use std::fmt;
 
-pub const PAYLOAD_MAGIC: [u8; 4] = *b"CrAU";
+pub(crate) const PAYLOAD_MAGIC: [u8; 4] = *b"CrAU";
 
-pub const PAYLOAD_MAJOR_VERSION: u64 = 2;
+pub(crate) const PAYLOAD_MAJOR_VERSION: u64 = 2;
 
 pub const FULL_PAYLOAD_MINOR_VERSION: u32 = 0;
 

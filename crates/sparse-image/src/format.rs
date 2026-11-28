@@ -8,8 +8,8 @@ use byte_io::usize_from_u16;
 use crate::SparseImageError;
 
 const MAGIC: u32 = 0xed26_ff3a;
-pub const FILE_HEADER_LEN: u16 = 28;
-pub const CHUNK_HEADER_LEN: u16 = 12;
+pub(crate) const FILE_HEADER_LEN: u16 = 28;
+pub(crate) const CHUNK_HEADER_LEN: u16 = 12;
 const MAJOR_VERSION: u16 = 1;
 const MINOR_VERSION: u16 = 0;
 const UNCHECKED_IMAGE_CHECKSUM: u32 = 0;

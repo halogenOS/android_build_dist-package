@@ -130,7 +130,7 @@ mod tests {
     use byte_io::{MemorySource, SourceBody, read_all};
 
     use super::*;
-    use crate::{CHUNK_HEADER_LEN, FILE_HEADER_LEN};
+    use crate::format::{CHUNK_HEADER_LEN, FILE_HEADER_LEN};
 
     #[test]
     fn a_written_sparse_image_stands_for_the_raw_image_without_its_zero_blocks() {

@@ -7,7 +7,7 @@ use std::fmt;
 use std::io;
 use std::str::FromStr;
 
-use byte_io::{Body, RunningChecksum, Scratch, SourceError, visit_pieces};
+use byte_io::{Body, Scratch, SourceError, visit_pieces};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -62,18 +62,6 @@ impl RunningDigest {
     #[must_use]
     pub fn finish(self) -> Sha256Digest {
         Sha256Digest(self.0.finalize().into())
-    }
-}
-
-impl RunningChecksum for RunningDigest {
-    type Value = Sha256Digest;
-
-    fn update(&mut self, piece: &[u8]) {
-        Self::update(self, piece);
-    }
-
-    fn finish(self) -> Sha256Digest {
-        Self::finish(self)
     }
 }
 

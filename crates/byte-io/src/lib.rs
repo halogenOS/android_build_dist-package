@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 mod body;
-mod checked_body;
 mod compare;
 mod cursor;
 mod digest;
@@ -18,7 +17,6 @@ mod transfer;
 mod widen;
 
 pub use body::{Body, BodyReader, SourceBody, VecBody};
-pub use checked_body::{CheckedBody, RunningChecksum};
 pub use compare::{ComparisonBuffers, first_difference};
 pub use cursor::SourceCursor;
 pub use digest::Digest;

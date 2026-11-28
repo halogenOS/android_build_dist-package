@@ -15,8 +15,6 @@ use zip::result::ZipError;
 pub use crate::error::{NotSigned, Refusal, SplitError};
 use crate::signer_files::is_written_by_signer;
 
-pub const LOCAL_HEADER_SIGNATURE: [u8; 4] = *b"PK\x03\x04";
-
 #[derive(Debug, Eq, PartialEq)]
 pub struct SignaturePart<'a> {
     pub offset: u64,

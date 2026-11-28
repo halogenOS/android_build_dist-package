@@ -7,9 +7,7 @@ mod header;
 mod metadata;
 mod replace_kind;
 
-pub use header::{
-    FULL_PAYLOAD_MINOR_VERSION, HeaderError, PAYLOAD_MAGIC, PAYLOAD_MAJOR_VERSION, PayloadHeader,
-};
+pub use header::{FULL_PAYLOAD_MINOR_VERSION, HeaderError, PayloadHeader};
 pub use metadata::{MetadataReadError, PayloadMetadata};
 pub use replace_kind::ReplaceKind;
 

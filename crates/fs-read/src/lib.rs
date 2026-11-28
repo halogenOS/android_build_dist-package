@@ -87,8 +87,6 @@ impl fmt::Display for Format {
     }
 }
 
-pub const FORMAT_NAME: &str = "partition image";
-
 /// The filesystem format of the image that starts with `image`.
 ///
 /// # Errors

@@ -39,7 +39,6 @@ pub enum SourceError {
         format: String,
         source: io::Error,
     },
-    BodyChanged,
     Host {
         name: String,
         message: String,
@@ -122,7 +121,6 @@ impl Display for SourceError {
                 f,
                 "the {format} structure around the bytes has a layout that is not supported: {source}"
             ),
-            Self::BodyChanged => f.write_str("body delivered other bytes than at an earlier read"),
             Self::Host { name, message } => {
                 write!(f, "the host failed the read: {name}: {message}")
             }
@@ -145,7 +143,6 @@ impl Error for SourceError {
             | Self::BodyEndedEarly { .. }
             | Self::BodyExceedsLength { .. }
             | Self::Integrity { .. }
-            | Self::BodyChanged
             | Self::Host { .. }
             | Self::Absent => None,
         }
