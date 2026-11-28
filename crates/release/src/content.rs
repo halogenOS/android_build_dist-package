@@ -75,6 +75,7 @@ pub enum Content {
 /// the stock file after its edit.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(try_from = "ListedStockChange")]
 pub struct StockChange {
     // tsify declares a flattened named type as an interface that extends it, which TypeScript
     // refuses for a union. Naming the type here makes tsify declare an intersection.
@@ -84,6 +85,55 @@ pub struct StockChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_size: Option<u64>,
 }
+
+/// A stock change as a release lists it. Releases of format 2 written since cea4f7c and before
+/// 6f7af40 list the size of the changed file a second time inside the change, as `size`, and
+/// were published. Building them checked that it equals the size of the entry, which stands for
+/// it.
+#[derive(Deserialize)]
+struct ListedStockChange {
+    #[serde(flatten)]
+    kind: ChangeKind,
+    #[serde(default)]
+    fixed_size: Option<u64>,
+    #[serde(default)]
+    size: Option<u64>,
+}
+
+impl TryFrom<ListedStockChange> for StockChange {
+    type Error = StockChangeListsBothSizes;
+
+    fn try_from(listed: ListedStockChange) -> Result<Self, Self::Error> {
+        match (listed.fixed_size, listed.size) {
+            (Some(fixed_size), Some(size)) => Err(StockChangeListsBothSizes { fixed_size, size }),
+            (fixed_size, Some(_) | None) => Ok(Self {
+                kind: listed.kind,
+                fixed_size,
+            }),
+        }
+    }
+}
+
+/// A stock change that lists both the size after fixups and the size of the changed file, a form
+/// that no release was written in.
+#[derive(Debug)]
+pub struct StockChangeListsBothSizes {
+    fixed_size: u64,
+    size: u64,
+}
+
+impl std::fmt::Display for StockChangeListsBothSizes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the change of a stock file lists both the size after fixups, {}, and the size of \
+             the changed file, {}",
+            self.fixed_size, self.size
+        )
+    }
+}
+
+impl std::error::Error for StockChangeListsBothSizes {}
 
 /// How the build changed a blob of a git repository, with the size of the file that it made.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -363,11 +413,42 @@ mod tests {
     }
 
     #[test]
-    fn the_change_of_a_stock_file_with_a_size_of_its_own_is_refused() {
-        let error = serde_json::from_str::<StockChange>(r#"{"kind": "dex_import", "size": 7}"#)
+    fn the_change_of_a_stock_file_in_a_published_release_with_its_size_inside_is_read() {
+        let change: StockChange =
+            serde_json::from_str(r#"{"kind": "dex_import", "size": 7}"#).unwrap();
+        assert_eq!(
+            change,
+            StockChange {
+                kind: ChangeKind::DexImport {},
+                fixed_size: None,
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&change).unwrap(),
+            r#"{"kind":"dex_import"}"#
+        );
+    }
+
+    #[test]
+    fn the_change_of_a_stock_file_with_both_sizes_is_refused() {
+        let error = serde_json::from_str::<StockChange>(
+            r#"{"kind": "dex_import", "fixed_size": 7, "size": 8}"#,
+        )
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("lists both the size after fixups"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_change_of_a_stock_file_with_an_unknown_field_is_refused() {
+        let error = serde_json::from_str::<StockChange>(r#"{"kind": "dex_import", "extra": 7}"#)
             .unwrap_err();
         assert!(
-            error.to_string().contains("unknown field `size`"),
+            error.to_string().contains("unknown field `extra`"),
             "{error}"
         );
     }
