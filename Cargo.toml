@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["crates/blob-fixups", "crates/byte-delta", "crates/elf-needed"]
+exclude = ["crates/blob-fixups", "crates/byte-delta", "crates/elf-needed", "crates/image-archive"]
 
 [workspace.package]
 edition = "2024"
