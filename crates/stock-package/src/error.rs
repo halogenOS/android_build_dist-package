@@ -8,7 +8,7 @@ use byte_io::SourceError;
 use fs_read::FsReadError;
 use sha256::Sha256Digest;
 use update_metadata::MetadataReadError;
-use zip::result::ZipError;
+use zip_records::ZipReadError;
 
 #[derive(Debug)]
 pub enum PackageError {
@@ -161,7 +161,7 @@ impl Error for PackageError {
 #[derive(Debug)]
 pub enum PackageArchiveError {
     Read(SourceError),
-    Zip(ZipError),
+    Zip(ZipReadError),
     PayloadMissing,
     PayloadCompressed,
 }

@@ -74,7 +74,7 @@ impl SignedUncompressedPayload {
             metadata_signature,
             payload_signature,
             ..
-        } = read_signed_payload(&mut archive, package)?;
+        } = read_signed_payload(package)?;
         let payload: Rc<dyn ByteSource> = Rc::new(bytes);
         let sha256 = Sha256Digest::of_body(
             &SourceBody::new(Rc::clone(&payload)),

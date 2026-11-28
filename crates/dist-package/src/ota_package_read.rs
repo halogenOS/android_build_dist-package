@@ -3,23 +3,27 @@
 
 use std::error::Error;
 use std::fmt;
-use std::io::Read;
+use std::io::{BufReader, Read};
 use std::rc::Rc;
 use std::str::FromStr;
 
-use byte_io::{ByteSource, SliceSource, SourceError};
+use byte_io::{ByteSource, SliceSource, SourceCursor, SourceError};
 use ota_package::{CERTIFICATE_ENTRY, SignedPayload, SignedReadError, chunk_operations};
 use release::{InvalidText, OtaCertificate, Signature};
 use sha256::Sha256Digest;
-use stock_package::{PackageArchive, PackageArchiveError, PayloadEntry, find_payload_entry};
+use stock_package::{PackageArchiveError, PayloadEntry, find_payload_entry};
+use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::partition_check::{PayloadPartition, SignedPartition};
 
+pub(crate) type PackageArchive = ZipArchive<BufReader<SourceCursor>>;
+
 pub(crate) fn open_package_archive(
     package: &Rc<dyn ByteSource>,
 ) -> Result<PackageArchive, OtaPackageReadError> {
-    stock_package::open_package_archive(package).map_err(OtaPackageReadError::Archive)
+    ZipArchive::new(BufReader::new(SourceCursor::new(Rc::clone(package))))
+        .map_err(OtaPackageReadError::Zip)
 }
 
 pub(crate) fn read_certificate(
@@ -42,14 +46,13 @@ pub(crate) struct PackagePayload {
     pub(crate) payload_signature: Signature,
 }
 
-/// The payload entry of `archive`, the zip archive read from `package`, with the partitions and
-/// the signatures listed by the payload.
+/// The payload entry of the OTA package `package`, with the partitions and the signatures listed
+/// by the payload.
 pub(crate) fn read_signed_payload(
-    archive: &mut PackageArchive,
     package: &Rc<dyn ByteSource>,
 ) -> Result<PackagePayload, OtaPackageReadError> {
     let PayloadEntry { bytes, crc32 } =
-        find_payload_entry(archive, Rc::clone(package)).map_err(OtaPackageReadError::Archive)?;
+        find_payload_entry(Rc::clone(package)).map_err(OtaPackageReadError::Archive)?;
     let SignedPayload {
         manifest,
         metadata_signature,

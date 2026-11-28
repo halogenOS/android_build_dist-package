@@ -11,8 +11,9 @@ mod read;
 
 pub use crate::end_record::end_record;
 pub use crate::read::{
-    CentralDirectory, CentralEntry, DirectoryEntry, ZipReadError, read_central_directory,
-    read_directory_entries, read_entries,
+    CentralDirectory, CentralEntry, CentralHeader, DirectoryEntry, ZipReadError,
+    central_directory_start, local_data_offset, read_central_directory, read_directory_entries,
+    read_entries,
 };
 
 pub const LOCAL_HEADER: u32 = 0x0403_4b50;
@@ -29,6 +30,8 @@ pub const ONLY_DISK_NUMBER: u16 = 0;
 pub const DISK_COUNT: u32 = 1;
 pub const EMPTY_COMMENT_LEN: u16 = 0;
 pub const NO_INTERNAL_ATTRIBUTES: u16 = 0;
+/// The compression method of an entry whose data is stored as it is.
+pub const STORED: u16 = 0;
 
 /// The fixed fields of an end of central directory record, before its comment.
 const END_RECORD_LEN: usize = 22;

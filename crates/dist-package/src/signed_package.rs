@@ -89,7 +89,7 @@ impl SignedPackage {
             metadata_signature,
             payload_signature,
             ..
-        } = read_signed_payload(&mut archive, package)?;
+        } = read_signed_payload(package)?;
         Ok(Self {
             certificate,
             apex_info,
