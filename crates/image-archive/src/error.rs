@@ -107,6 +107,7 @@ impl fmt::Display for ArchiveError {
 impl Error for ArchiveError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            Self::Open(sevenz_rust2::Error::Io(source, _context)) => Some(source),
             Self::Open(source) => Some(source),
             Self::Read(source) | Self::Data(source) | Self::Write(source) => Some(source),
             Self::CoderUndecodable { .. }

@@ -53,6 +53,9 @@ pub enum TransferFailure {
     Connection,
     /// The browser does not let the page read the response of another origin.
     CrossOriginRefused,
+    /// The client did not send the request or read its response, as for an untrusted certificate
+    /// of the host, a redirect outside its rules or an undecodable body.
+    ClientRefused,
     /// The host answered with a status other than the one asked for.
     Status(StatusRefusal),
 }
@@ -89,6 +92,7 @@ impl fmt::Display for TransferFailure {
                 write!(f, "the host returned status {}", refusal.status.as_u16())
             }
             Self::CrossOriginRefused => f.write_str("the host does not let this page read it"),
+            Self::ClientRefused => f.write_str("the client stopped the transfer"),
             Self::Connection => f.write_str("the connection failed"),
         }
     }
@@ -132,7 +136,7 @@ impl TransferFailure {
     pub fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Status(refusal) => Some(refusal.status),
-            Self::Connection | Self::CrossOriginRefused => None,
+            Self::Connection | Self::CrossOriginRefused | Self::ClientRefused => None,
         }
     }
 
@@ -142,7 +146,7 @@ impl TransferFailure {
     pub fn is_temporary(&self) -> bool {
         match self {
             Self::Connection => true,
-            Self::CrossOriginRefused => false,
+            Self::CrossOriginRefused | Self::ClientRefused => false,
             Self::Status(refusal) => {
                 refusal.rate_limited || TEMPORARY_STATUSES.contains(&refusal.status)
             }
@@ -155,7 +159,7 @@ impl TransferFailure {
     pub fn wait_asked(&self, now: SystemTime) -> Option<Duration> {
         match self {
             Self::Status(refusal) => refusal.retry_at.map(|retry_at| retry_at.wait_from(now)),
-            Self::Connection | Self::CrossOriginRefused => None,
+            Self::Connection | Self::CrossOriginRefused | Self::ClientRefused => None,
         }
     }
 

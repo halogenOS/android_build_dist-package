@@ -12,9 +12,9 @@ use crate::Digest;
 pub enum SourceError {
     /// The read failed in the operating system.
     Io(io::Error),
-    /// The store that keeps a copy of the bytes failed to deliver them.
+    /// The store that has a copy of the bytes failed to deliver them.
     Store(io::Error),
-    /// The read reaches past the end of the source.
+    /// The read goes past the end of the source.
     PastEnd {
         /// The offset of the first byte of the read.
         offset: u64,
@@ -77,14 +77,17 @@ pub enum SourceError {
         /// The error of the download.
         source: io::Error,
     },
-    /// The bytes are not in the source yet.
-    Absent,
+    /// The bytes of `range` are not in the source yet, and a fetch of them makes them readable.
+    Absent {
+        /// The offsets needed by the read and missing from the source.
+        range: Range<u64>,
+    },
 }
 
 /// What went wrong with a download.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransferFault {
-    /// The host cannot deliver the file now.
+    /// The host cannot deliver the file.
     Unavailable,
     /// The file on the host changed while it was downloaded.
     Changed,
@@ -161,7 +164,11 @@ impl Display for SourceError {
                 write!(f, "the host failed the read: {name}: {message}")
             }
             Self::Transfer { source, .. } => write!(f, "the transfer failed: {source}"),
-            Self::Absent => f.write_str("the bytes are not in the source yet"),
+            Self::Absent { range } => write!(
+                f,
+                "the bytes {}..{} are not in the source yet",
+                range.start, range.end
+            ),
         }
     }
 }
@@ -180,7 +187,7 @@ impl Error for SourceError {
             | Self::BodyExceedsLength { .. }
             | Self::Integrity { .. }
             | Self::Host { .. }
-            | Self::Absent => None,
+            | Self::Absent { .. } => None,
         }
     }
 }
