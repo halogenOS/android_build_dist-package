@@ -25,7 +25,7 @@ use crate::image_file_fault::ImageFileFault;
 use crate::repository_sbom::RepositoryListError;
 use crate::signed_package::SignedPackageError;
 use crate::uncompressed_payload::UncompressedPayloadError;
-use crate::unfree_files::UnfreeFilesError;
+use crate::unfree_files::{StockFileSpansError, UnfreeFilesError};
 
 #[derive(Debug)]
 pub(crate) enum BuildFileFault {
@@ -162,6 +162,10 @@ pub(crate) enum CommandError {
         path: PathBuf,
         source: UnfreeFilesError,
     },
+    StockFileSpans {
+        path: PathBuf,
+        source: StockFileSpansError,
+    },
     SignedPackage {
         path: PathBuf,
         source: SignedPackageError,
@@ -240,6 +244,7 @@ impl CommandError {
                  the developers of dist-package."
             }
             Self::UnfreeFiles { source, .. } => source.next_step(),
+            Self::StockFileSpans { source, .. } => source.next_step(),
             Self::Repositories(source) => source.next_step(),
             Self::Sbom(source) => source.next_step(),
             Self::SignedPackage { source, .. } => source.next_step(),
@@ -276,6 +281,7 @@ impl fmt::Display for CommandError {
             }
             Self::BuildFile { file, fault } => write!(f, "in {file} of the build, {fault}"),
             Self::UnfreeFiles { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::StockFileSpans { path, source } => write!(f, "{}: {source}", path.display()),
             Self::SignedPackage { path, source } => write!(f, "{}: {source}", path.display()),
             Self::UncompressedPayload { path, source } => {
                 write!(f, "{}: {source}", path.display())
@@ -335,6 +341,7 @@ impl Error for CommandError {
         match self {
             Self::Read { source, .. } | Self::Write { source, .. } => Some(source),
             Self::UnfreeFiles { source, .. } => Some(source),
+            Self::StockFileSpans { source, .. } => Some(source),
             Self::SignedPackage { source, .. } => Some(source),
             Self::UncompressedPayload { source, .. } => Some(source),
             Self::Repositories(source) => Some(source),

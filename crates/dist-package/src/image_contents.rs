@@ -253,6 +253,7 @@ impl ImageFile<'_> {
                 source,
                 partition,
                 path,
+                stock_span,
             } => {
                 let fixups = match listed.edit {
                     Some(TreeEdit::Fixups { fixups, .. }) => fixups,
@@ -281,7 +282,7 @@ impl ImageFile<'_> {
                     path,
                     stock_sha256: listed.source_sha256,
                     stock_size: source_size,
-                    stock_span: None,
+                    stock_span,
                     edit,
                     fixups,
                     change,

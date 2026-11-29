@@ -36,6 +36,9 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
     let signed_package = SignedPackage::read(&args.ota_package)?;
     let uncompressed_payload = SignedUncompressedPayload::read(&args.uncompressed_ota_package)?;
     let mut unfree = UnfreeFiles::read(&args.unfree_files)?;
+    if let Some(spans) = &args.stock_file_spans {
+        unfree.attach_spans(spans)?;
+    }
     let flashed: Vec<&PartitionName> = target
         .install
         .iter()

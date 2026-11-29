@@ -87,7 +87,7 @@ fn each_image_archive_is_a_source_of_its_own() {
         .unwrap();
     assert!(matches!(
         listed.origin,
-        UnfreeOrigin::Stock { source: SourceIndex(1), partition, path }
+        UnfreeOrigin::Stock { source: SourceIndex(1), partition, path, .. }
             if partition == vendor && path.as_str() == "etc/wifi/config.ini"
     ));
 }

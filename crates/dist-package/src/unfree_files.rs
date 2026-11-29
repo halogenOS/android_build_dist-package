@@ -11,7 +11,7 @@ use std::str::FromStr;
 use blob_fixups::Fixup;
 use release::{
     GitCommit, GitRepository, ImagePath, InvalidText, PartitionName, RepositoryName,
-    RepositoryPath, Source, SourceIndex, StockPackage, StockPackageAddress,
+    RepositoryPath, Source, SourceIndex, StockPackage, StockPackageAddress, StockSpan,
 };
 use serde::Deserialize;
 use sha256::Sha256Digest;
@@ -19,8 +19,11 @@ use sha256::Sha256Digest;
 use crate::error::CommandError;
 use crate::files::read_text;
 
+mod stock_file_spans;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use stock_file_spans::StockFileSpansError;
 
 const GITHUB_ADDRESS: &str = "https://github.com/";
 
@@ -191,6 +194,7 @@ pub(crate) enum UnfreeOrigin {
         source: SourceIndex,
         partition: PartitionName,
         path: ImagePath,
+        stock_span: Option<StockSpan>,
     },
 }
 
@@ -212,6 +216,7 @@ pub(crate) struct UnfreeImage {
 
 pub(crate) struct ListedUnfreeFile {
     pub origin: UnfreeOrigin,
+    pub source_path: RepositoryPath,
     pub tree: PathBuf,
     pub source_sha256: Sha256Digest,
     pub edit: Option<TreeEdit>,
@@ -326,7 +331,7 @@ impl UnfreeFiles {
         let origin = match &self.sources[source.0] {
             Source::Git(_) => UnfreeOrigin::Git {
                 source,
-                path: listed.source_path,
+                path: listed.source_path.clone(),
             },
             Source::OtaPackage(_) | Source::ImageArchive { .. } => {
                 match stock_location(&listed.source_path)? {
@@ -334,6 +339,7 @@ impl UnfreeFiles {
                         source,
                         partition,
                         path,
+                        stock_span: None,
                     },
                     UnfreeLocation::WholeImage(_) => {
                         return Err(UnfreeFilesError::StockFileIsWholeImage {
@@ -362,6 +368,7 @@ impl UnfreeFiles {
         };
         let file = ListedUnfreeFile {
             origin,
+            source_path: listed.source_path,
             tree: listed.tree,
             source_sha256: listed.source_sha256,
             edit,

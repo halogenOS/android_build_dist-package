@@ -42,6 +42,12 @@ pub(crate) struct DistArgs {
                 tree"
     )]
     pub unfree_files: PathBuf,
+    #[arg(
+        long,
+        help = "`stock-file-spans.json` of the build, which lists where each stock file of an image \
+                archive lies in its stock image. Without it, the release lists no spans"
+    )]
+    pub stock_file_spans: Option<PathBuf>,
     #[arg(long, help = "The codename of the device")]
     pub device: ReleaseName,
     #[arg(
