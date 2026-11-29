@@ -6,7 +6,7 @@ use std::fmt;
 
 use counted::counted;
 
-use crate::{ContentFault, ImagePath, PartitionName, SourceFault, SourceIndex};
+use crate::{ContentFault, FormatVersion, ImagePath, PartitionName, SourceFault, SourceIndex};
 
 #[derive(Debug)]
 pub enum ReleaseError {
@@ -49,7 +49,8 @@ impl fmt::Display for ReleaseError {
             Self::Json(source) => write!(f, "the document is not valid: {source}"),
             Self::UnsupportedFormat { found } => write!(
                 f,
-                "the document has format {found}, but this version reads formats 1 and 2 only"
+                "the document has format {found}, but this version reads formats 1 to {} only",
+                FormatVersion::LATEST.number()
             ),
             Self::ImageSource {
                 partition,
@@ -171,6 +172,12 @@ fn write_content_fault(
         ContentFault::Delta(fault) => {
             write!(f, "{path} of the image of {partition}: {fault}")
         }
+        ContentFault::StockSpanInOlderFormat { format } => write!(
+            f,
+            "{path} of the image of {partition} lists the span of its stock file, but the \
+             document has format {}, which lists no spans",
+            format.number()
+        ),
     }
 }
 

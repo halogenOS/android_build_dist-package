@@ -163,6 +163,7 @@ impl ContentV1 {
                 path,
                 stock_sha256,
                 stock_size,
+                stock_span: None,
                 edit,
                 fixups,
                 change: None,

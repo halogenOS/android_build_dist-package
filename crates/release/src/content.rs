@@ -6,7 +6,9 @@ use byte_io::to_len;
 use serde::{Deserialize, Serialize};
 use sha256::Sha256Digest;
 
-use crate::{Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath, SourceUse};
+use crate::{
+    Base64Bytes, Delta, Edit, ImagePath, PartitionName, RepositoryPath, SourceUse, StockSpan,
+};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -59,6 +61,10 @@ pub enum Content {
         path: ImagePath,
         stock_sha256: Sha256Digest,
         stock_size: u64,
+        /// Where the stock file lies in the image of its stock partition, none when the release
+        /// does not list it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stock_span: Option<StockSpan>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         edit: Option<Edit>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

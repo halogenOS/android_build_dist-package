@@ -183,6 +183,7 @@ fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
         path: ImagePath::from_str("etc/short.txt").unwrap(),
         stock_sha256: Sha256Digest::of(&stock),
         stock_size: to_len(stock.len()),
+        stock_span: None,
         edit: Some(Edit {
             delta: Delta::Inline {
                 pieces: DeltaPieces(vec![
@@ -304,6 +305,7 @@ fn assert_stock_change_builds_installed_file(case: StockChange) {
         path: ImagePath::from_str("app/Stock.apk").unwrap(),
         stock_sha256: Sha256Digest::of(&case.stock),
         stock_size: to_len(case.stock.len()),
+        stock_span: None,
         edit: None,
         fixups: Vec::new(),
         change: Some(release::StockChange {

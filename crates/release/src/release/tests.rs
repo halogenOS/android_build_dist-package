@@ -115,6 +115,7 @@ fn stock_file(edit: Option<Edit>, fixups: Vec<Fixup>, change: StockChange) -> Co
         path: ImagePath::from_str("app/Stock.apk").unwrap(),
         stock_sha256: digest(),
         stock_size: STOCK_SIZE,
+        stock_span: None,
         edit,
         fixups,
         change: Some(change),

@@ -13,6 +13,7 @@ mod package;
 mod release;
 mod source;
 mod stock;
+mod stock_span;
 mod store;
 mod text;
 mod v1;
@@ -38,6 +39,7 @@ pub use release::{
 };
 pub use source::{GitRepository, Source, SourceUse};
 pub use stock::StockPackage;
+pub use stock_span::{SpanEndsBeforeStart, StockSpan};
 pub use store::{BuiltImageFiles, BuiltImageStores, FileStore, StoredFile};
 pub use text::{
     ImagePath, InvalidText, OtaCertificate, PartitionName, PropertyValue, ReleaseName,

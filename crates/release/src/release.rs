@@ -262,6 +262,7 @@ impl Release {
     /// * a payload partition does not have an image;
     /// * the release lists a source that none of its images uses, or an image archive without
     ///   parts;
+    /// * a stock file lists its span in a format before 3;
     /// * the total length of the release does not fit a `u64`.
     pub fn new(parts: ReleaseParts) -> Result<Self, ReleaseError> {
         for (partition, image) in &parts.images {
@@ -506,6 +507,8 @@ pub enum ContentFault {
     FixedSizeMissing { fixups: usize },
     FixedSizeWithoutFixups { fixed_size: u64 },
     Delta(DeltaFault),
+    /// The stock file lists its span in a format that does not list spans.
+    StockSpanInOlderFormat { format: FormatVersion },
 }
 
 fn check_content(parts: &ReleaseParts, content: &Content) -> Result<(), ContentFault> {
@@ -524,6 +527,16 @@ fn check_content(parts: &ReleaseParts, content: &Content) -> Result<(), ContentF
         .check_source(source, used)
         .map_err(ContentFault::Source)?;
     check_app_import(content)?;
+    if let Content::Stock {
+        stock_span: Some(_),
+        ..
+    } = content
+        && !parts.format.lists_stock_spans()
+    {
+        return Err(ContentFault::StockSpanInOlderFormat {
+            format: parts.format,
+        });
+    }
     let edited_size = content
         .edit()
         .map_or(content.fetched_file().size, |edit| edit.size);

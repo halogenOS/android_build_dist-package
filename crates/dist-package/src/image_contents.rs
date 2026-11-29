@@ -281,6 +281,7 @@ impl ImageFile<'_> {
                     path,
                     stock_sha256: listed.source_sha256,
                     stock_size: source_size,
+                    stock_span: None,
                     edit,
                     fixups,
                     change,
