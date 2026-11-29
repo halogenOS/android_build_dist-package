@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use crate::block_coders::{BlockCoders, BlockDecoding};
 use crate::chunk_header::{Chunk, ChunkStart, HEADER_LEN_MAX, read_chunk_start};
+use crate::forward_walk::pass_reset;
 use crate::image_ranges::{ImageInBlock, StreamPosition};
 use crate::joined_parts::JoinedParts;
 use crate::{ArchiveError, DecoderStart, ImageArchive, READ_PIECE_LEN, WalkedStarts, read_failure};
@@ -95,6 +96,45 @@ impl ImageArchive {
             Runs::Listed(starts.positions.clone()),
         ))
     }
+
+    /// The decoder starts of the image that `start` was found for, read from
+    /// the chunk headers of `parts` from `start` up to the chunk with the last
+    /// byte of the image: the starts that a complete
+    /// [`ForwardWalk`](crate::ForwardWalk) over the image passes, for
+    /// [`image_reader_from_walk`](Self::image_reader_from_walk). `None` for an
+    /// image in a block of other coders than one LZMA2 stream, which has no
+    /// resets of the dictionary.
+    ///
+    /// # Errors
+    ///
+    /// [`ArchiveError::NoDecoderStart`] when `start` lies after the start of
+    /// the image or outside its block, and otherwise as
+    /// [`image_reader_from`](Self::image_reader_from) fails.
+    pub fn walk_starts<P: Read + Seek>(
+        &self,
+        parts: Vec<P>,
+        start: &DecoderStart,
+    ) -> Result<Option<WalkedStarts>, ArchiveError> {
+        let image = self.image_in_block(&start.partition)?;
+        if start.position.unpacked > image.unpacked.start
+            || !image.packed.contains(&start.position.packed)
+        {
+            return Err(ArchiveError::NoDecoderStart {
+                partition: start.partition.clone(),
+            });
+        }
+        if !matches!(image.coders.decoding(), BlockDecoding::Lzma2Resets) {
+            return Ok(None);
+        }
+        let mut parts = JoinedParts::new(parts).map_err(read_failure)?;
+        let (positions, end) = find_runs(&mut parts, &image, start.position)?;
+        Ok(Some(WalkedStarts {
+            partition: start.partition.clone(),
+            image: image.unpacked,
+            positions,
+            end,
+        }))
+    }
 }
 
 /// The image of a partition, read at any offset, in pages of
@@ -149,13 +189,10 @@ impl<P: Read + Seek + 'static> ImageReader<P> {
     ) -> Result<Self, ArchiveError> {
         let mut parts = JoinedParts::new(parts).map_err(read_failure)?;
         let runs = match image.coders.decoding() {
-            BlockDecoding::Lzma2Resets => Runs::Listed(find_runs(
-                &mut parts,
-                start,
-                image.packed.end,
-                image.unpacked.end,
-                dictionary_len(image.coders),
-            )?),
+            BlockDecoding::Lzma2Resets => {
+                let (starts, _reader_needs_no_end) = find_runs(&mut parts, image, start)?;
+                Runs::Listed(starts)
+            }
             BlockDecoding::EveryByte => Runs::EveryByte {
                 block_start: image.packed.start,
             },
@@ -365,35 +402,35 @@ impl StreamPosition {
     }
 }
 
-/// The start of every run of the LZMA2 stream of a block that ends at
-/// `block_end`, from `start` up to the chunk that contains the unpacked
-/// offset `image_end`: `start`, and each later chunk that resets the
-/// dictionary. The walk reads the stream forward in pieces as long as the
-/// dictionary, which the decoder of the block already has in memory, so
-/// its reads of the parts grow with the bytes it covers. They do not grow
-/// with the number of chunks.
+/// The start of every run of the LZMA2 stream of the block of `image` from
+/// `start` up to the chunk with the last byte of the image, and the position
+/// right after that chunk. The runs start at the last of `start` and the
+/// later chunks that reset the dictionary at or before the image, and at
+/// each such chunk after it. The walk reads the stream forward in pieces as
+/// long as the dictionary, which the decoder of the block already has in
+/// memory, so its reads of the parts grow with the bytes it covers. They do
+/// not grow with the number of chunks.
 fn find_runs<P: Read + Seek>(
     parts: &mut JoinedParts<P>,
+    image: &ImageInBlock<'_>,
     start: StreamPosition,
-    block_end: u64,
-    image_end: u64,
-    dictionary_len: usize,
-) -> Result<Vec<StreamPosition>, ArchiveError> {
-    let piece_len = clamp_len(block_end - start.packed, dictionary_len);
+) -> Result<(Vec<StreamPosition>, StreamPosition), ArchiveError> {
+    let block_end = image.packed.end;
+    let piece_len = clamp_len(block_end - start.packed, dictionary_len(image.coders));
     let mut stream = BufReader::with_capacity(piece_len, parts);
     let _at_start: u64 = stream
         .seek(SeekFrom::Start(start.packed))
         .map_err(read_failure)?;
     let mut runs = vec![start];
     let mut at = start.after(read_chunk(&mut stream, start.packed, block_end)?);
-    while at.unpacked < image_end {
+    while at.unpacked < image.unpacked.end {
         let chunk = read_chunk(&mut stream, at.packed, block_end)?;
         if chunk.resets_dictionary {
-            runs.push(at);
+            pass_reset(&mut runs, at, image.unpacked.start);
         }
         at = at.after(chunk);
     }
-    Ok(runs)
+    Ok((runs, at))
 }
 
 /// The chunk whose header starts at `packed`, where `stream` is, in a

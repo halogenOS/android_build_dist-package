@@ -41,6 +41,20 @@ pub struct DecoderStart {
     pub(crate) position: StreamPosition,
 }
 
+impl DecoderStart {
+    /// The partition of the image whose block the start lies in.
+    #[must_use]
+    pub fn partition(&self) -> &str {
+        &self.partition
+    }
+
+    /// The position of the start in the stream of the block.
+    #[must_use]
+    pub fn position(&self) -> StreamPosition {
+        self.position
+    }
+}
+
 /// The search for a [`DecoderStart`] at or before an image that ends with
 /// its block.
 pub struct ResetSearch {

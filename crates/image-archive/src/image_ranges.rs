@@ -93,6 +93,19 @@ impl ImageArchive {
         image.decode(parts, &start.partition, start.position, sink, progress)
     }
 
+    /// The start of the block of the image of `partition`, from which the
+    /// decoder of every image in the block can start.
+    ///
+    /// # Errors
+    ///
+    /// As [`image_in_block`](Self::image_in_block) fails.
+    pub fn block_start(&self, partition: &str) -> Result<DecoderStart, ArchiveError> {
+        Ok(DecoderStart {
+            partition: partition.to_owned(),
+            position: self.image_in_block(partition)?.block_start(),
+        })
+    }
+
     /// Where the image for which `start` was found lies in its block.
     ///
     /// # Errors
@@ -228,11 +241,25 @@ impl ImageInBlock<'_> {
 /// A position in the packed stream of a block.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub(crate) struct StreamPosition {
+pub struct StreamPosition {
     /// The offset in the archive.
     pub(crate) packed: u64,
     /// The offset in the decoded block.
     pub(crate) unpacked: u64,
+}
+
+impl StreamPosition {
+    /// The offset of the position in the archive.
+    #[must_use]
+    pub fn packed(self) -> u64 {
+        self.packed
+    }
+
+    /// The offset of the position in the decoded block.
+    #[must_use]
+    pub fn unpacked(self) -> u64 {
+        self.unpacked
+    }
 }
 
 /// A sink that computes the CRC32 of the bytes written to it.

@@ -27,6 +27,10 @@
 //! of other coders it decodes from the start of the block. The resets come
 //! from the chunk headers, which the reader reads itself, or from the
 //! [`WalkedStarts`] of the [`ForwardWalk`] that already read them.
+//! [`ImageArchive::walk_starts`] reads the same [`WalkedStarts`] from the
+//! chunk headers after a [`DecoderStart`] or [`ImageArchive::block_start`],
+//! so that a plan of the runs of an image and its readers use the same
+//! starts.
 
 #![forbid(unsafe_code)]
 
@@ -47,7 +51,7 @@ use sevenz_rust2::{Archive, Password};
 
 pub use error::ArchiveError;
 pub use forward_walk::{ForwardWalk, WalkedStarts};
-pub use image_ranges::ImageRanges;
+pub use image_ranges::{ImageRanges, StreamPosition};
 pub use image_reader::ImageReader;
 pub use joined_parts::ranges_in_parts;
 pub use reset_search::{DecoderStart, PieceLen, ResetSearch};

@@ -51,8 +51,9 @@ pub enum ArchiveError {
         found: u32,
     },
     /// The reset of the dictionary from which the image decodes is unknown:
-    /// the search read the whole block of the image without finding one, or the
-    /// walked starts handed in begin after the start of the image.
+    /// the search read the whole block of the image without finding one, the
+    /// walked starts handed in begin after the start of the image, or the
+    /// decoder start handed in lies after it or outside its block.
     NoDecoderStart {
         /// The partition of the image.
         partition: String,

@@ -38,8 +38,54 @@ pub struct ForwardWalk {
 pub struct WalkedStarts {
     /// The partition of the image.
     pub(crate) partition: String,
+    /// The bytes of the image in the decoded block.
+    pub(crate) image: Range<u64>,
     /// The chunks that reset the dictionary.
     pub(crate) positions: Vec<StreamPosition>,
+    /// The position right after the chunk with the last byte of the image.
+    pub(crate) end: StreamPosition,
+}
+
+impl WalkedStarts {
+    /// The partition of the image.
+    #[must_use]
+    pub fn partition(&self) -> &str {
+        &self.partition
+    }
+
+    /// The bytes of the image in the decoded block.
+    #[must_use]
+    pub fn image(&self) -> Range<u64> {
+        self.image.clone()
+    }
+
+    /// The decoder starts, each the start of a run that decodes without the
+    /// bytes before it, in their order.
+    #[must_use]
+    pub fn positions(&self) -> &[StreamPosition] {
+        &self.positions
+    }
+
+    /// The position right after the chunk with the last byte of the image:
+    /// the end of the last run.
+    #[must_use]
+    pub fn end(&self) -> StreamPosition {
+        self.end
+    }
+}
+
+/// Keep `reset` as a decoder start of the image that starts at the unpacked
+/// offset `image_start`, in place of the starts before it when it lies at or
+/// before the image.
+pub(crate) fn pass_reset(
+    starts: &mut Vec<StreamPosition>,
+    reset: StreamPosition,
+    image_start: u64,
+) {
+    if reset.unpacked <= image_start {
+        starts.clear();
+    }
+    starts.push(reset);
 }
 
 /// The walk from one chunk header to the next.
@@ -126,7 +172,12 @@ impl ForwardWalk {
         let chunks = self.chunks.as_ref().filter(|_| self.is_complete())?;
         Some(WalkedStarts {
             partition: self.partition.clone(),
+            image: chunks.image.clone(),
             positions: chunks.starts.clone(),
+            end: StreamPosition {
+                packed: chunks.block_start + chunks.next_chunk,
+                unpacked: chunks.unpacked_before,
+            },
         })
     }
 }
@@ -153,10 +204,11 @@ impl ChunkWalk {
             };
             let chunk_start = self.next_chunk;
             if chunk.resets_dictionary {
-                self.pass_reset(StreamPosition {
+                let reset = StreamPosition {
                     packed: self.block_start + chunk_start,
                     unpacked: self.unpacked_before,
-                });
+                };
+                pass_reset(&mut self.starts, reset, self.image.start);
             }
             self.next_chunk += chunk.span;
             self.unpacked_before += chunk.unpacked;
@@ -165,14 +217,5 @@ impl ChunkWalk {
             }
         }
         Ok(None)
-    }
-
-    /// Uses `reset` as a decoder start in place of the ones before it when
-    /// it lies at or before the image.
-    fn pass_reset(&mut self, reset: StreamPosition) {
-        if reset.unpacked <= self.image.start {
-            self.starts.clear();
-        }
-        self.starts.push(reset);
     }
 }
