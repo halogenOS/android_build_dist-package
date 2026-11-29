@@ -2,6 +2,7 @@ mod decodes;
 mod erofs_image;
 mod ext4_image;
 mod failures;
+mod inodes;
 mod lookups;
 mod reads;
 mod support;

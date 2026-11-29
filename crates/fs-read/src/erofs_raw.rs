@@ -6,11 +6,12 @@ use file_meta::{Metadata, XATTR_INDEX_SECURITY, Xattr};
 use lamfold::NodeId;
 
 use crate::erofs_compressed::{
-    CompressedFile, IndexLayout, first_stored_run, pcluster_ranges, stored_runs,
+    CompressedFile, IndexLayout, first_stored_run, index_range, pcluster_ranges, stored_runs,
 };
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
 use crate::image_bytes::{ImageBytes, ReadWindow};
 use crate::inode::RawInode;
+use crate::stored::span_of;
 use crate::structure::{Structure, StructureBytes};
 use crate::{DataStart, Format, RunCoding, StoredFile, StoredRun};
 
@@ -190,6 +191,12 @@ impl RawErofs {
         self.image.locate(meta_at, nid.node(), SLOT_SIZE)
     }
 
+    /// Whether the image holds the inode that `nid` names.
+    pub(crate) fn holds_inode(&self, nid: Nid) -> bool {
+        self.locate_inode(nid)
+            .is_ok_and(|at| self.image.holds(at, COMPACT_INODE_SIZE))
+    }
+
     fn read_inode_head(&self, nid: Nid) -> Result<InodeHead, FsReadError> {
         let at = self.locate_inode(nid)?;
         let fixed = self.inodes.read(at, COMPACT_INODE_SIZE)?;
@@ -274,6 +281,19 @@ impl RawErofs {
                 .map(|run| run.image_range())
                 .collect()),
         }
+    }
+
+    pub(crate) fn span(&self, nid: Nid) -> Result<RangeInclusive<u64>, FsReadError> {
+        let head = self.read_inode_head(nid)?;
+        let index = self
+            .compressed_file_of(&head)?
+            .map(|file| index_range(&file, self.file_size(&head)?))
+            .transpose()?;
+        let inode = head.at..head.end_at(&self.image)?;
+        Ok(span_of(
+            inode,
+            index.into_iter().chain(self.data_ranges(nid)?),
+        ))
     }
 
     /// The runs of a file of a flat layout, which has `size` bytes: its blocks, then the tail

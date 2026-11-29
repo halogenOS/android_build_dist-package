@@ -1,4 +1,4 @@
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 
 use byte_io::{ByteSource, clamp_len, to_len, u16_le, u32_le};
@@ -7,8 +7,9 @@ use file_meta::{Metadata, XATTR_INDEX_SECURITY, Xattr};
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
 use crate::image_bytes::{ImageBytes, ReadWindow};
 use crate::inode::RawInode;
+use crate::stored::span_of;
 use crate::structure::{Structure, StructureBytes};
-use crate::{DataStart, Format, RunCoding, StoredFile, StoredRun};
+use crate::{DataStart, Format, InodeNumber, RunCoding, StoredFile, StoredRun};
 
 const FORMAT: Format = Format::Ext4;
 
@@ -40,6 +41,7 @@ const INODE_MODE: usize = 0x00;
 const INODE_UID_LOW: usize = 0x02;
 const INODE_SIZE_LOW: usize = 0x04;
 const INODE_GID_LOW: usize = 0x18;
+const INODE_LINKS_COUNT: usize = 0x1A;
 const INODE_FLAGS: usize = 0x20;
 const INODE_BLOCK_MAP: usize = 0x28;
 const INODE_BLOCK_MAP_LEN: usize = 60;
@@ -65,6 +67,8 @@ const XATTR_ENTRY_VALUE_SIZE: usize = 0x08;
 const XATTR_ENTRY_HEADER_SIZE: usize = 16;
 const XATTR_ENTRIES_END: u32 = 0;
 const XATTR_ALIGNMENT: usize = 4;
+const XATTR_INDEX_SYSTEM: u8 = 7;
+const INLINE_DATA_XATTR_NAME: &[u8] = b"data";
 
 const EXTENT_MAGIC: u16 = 0xF30A;
 const EXTENT_HEADER_MAGIC: usize = 0x00;
@@ -101,6 +105,69 @@ struct Extent {
     start: u64,
     len: u16,
     initialized: bool,
+}
+
+struct ExtentTree {
+    leaves: Vec<Extent>,
+    node_blocks: Vec<u64>,
+}
+
+/// Where the bytes of a file lie in the image, and the blocks of its map that a reader goes
+/// through to find them: the index blocks of its extent tree or the indirect blocks of its block
+/// map.
+struct FileMap {
+    runs: Vec<StoredRun>,
+    map_blocks: Vec<u64>,
+}
+
+/// An extended attribute entry at `at` in `region`, whose value offset counts from the start of
+/// `region`.
+#[derive(Clone, Copy)]
+struct XattrEntryAt<'a> {
+    region: StructureBytes<'a>,
+    at: usize,
+}
+
+impl<'a> XattrEntryAt<'a> {
+    fn index(self) -> Result<u8, FsReadError> {
+        self.region.u8(self.at + XATTR_ENTRY_INDEX)
+    }
+
+    fn name_len(self) -> Result<usize, FsReadError> {
+        Ok(usize::from(self.region.u8(self.at + XATTR_ENTRY_NAME_LEN)?))
+    }
+
+    fn name(self) -> Result<&'a [u8], FsReadError> {
+        self.region
+            .slice(self.at + XATTR_ENTRY_HEADER_SIZE, self.name_len()?)
+    }
+
+    fn value_inode(self) -> Result<u32, FsReadError> {
+        self.region.u32(self.at + XATTR_ENTRY_VALUE_INODE)
+    }
+
+    /// The offset of the value in the region and its length.
+    fn value(self) -> Result<(usize, usize), FsReadError> {
+        let value_at = usize::from(self.region.u16(self.at + XATTR_ENTRY_VALUE_OFFSET)?);
+        let value_len = self.region.size(u64::from(
+            self.region.u32(self.at + XATTR_ENTRY_VALUE_SIZE)?,
+        ))?;
+        Ok((value_at, value_len))
+    }
+}
+
+fn xattr_entries(
+    region: StructureBytes<'_>,
+    entries_at: usize,
+) -> Result<Vec<XattrEntryAt<'_>>, FsReadError> {
+    let mut entries = Vec::new();
+    let mut at = entries_at;
+    while region.u32(at)? != XATTR_ENTRIES_END {
+        let entry = XattrEntryAt { region, at };
+        at += (XATTR_ENTRY_HEADER_SIZE + entry.name_len()?).next_multiple_of(XATTR_ALIGNMENT);
+        entries.push(entry);
+    }
+    Ok(entries)
 }
 
 fn inode_size_of(inode: StructureBytes<'_>) -> Result<u64, FsReadError> {
@@ -242,20 +309,26 @@ impl RawExt4 {
         })
     }
 
+    /// Where the extended attribute entries that `inode` stores start in it, `None` when it
+    /// stores none.
+    fn inode_xattrs_at(&self, inode: StructureBytes<'_>) -> Result<Option<usize>, FsReadError> {
+        if self.inode_size <= BASE_INODE_SIZE {
+            return Ok(None);
+        }
+        let extra_size = usize::from(inode.u16(INODE_EXTRA_ISIZE)?);
+        let body_at = BASE_INODE_SIZE + extra_size;
+        if !extra_size.is_multiple_of(XATTR_ALIGNMENT) || body_at > self.inode_size {
+            return Err(inode.corrupt(Corruption::InodeExtraSize { size: extra_size }));
+        }
+        let has_entries = body_at + XATTR_BODY_MIN_SIZE <= self.inode_size
+            && inode.u32(body_at + XATTR_MAGIC_AT)? == XATTR_MAGIC;
+        Ok(has_entries.then_some(body_at + XATTR_MAGIC_SIZE))
+    }
+
     fn read_xattrs(&self, inode: StructureBytes<'_>) -> Result<Vec<(Xattr, Vec<u8>)>, FsReadError> {
         let mut xattrs = Vec::new();
-        if self.inode_size > BASE_INODE_SIZE {
-            let extra_size = usize::from(inode.u16(INODE_EXTRA_ISIZE)?);
-            let body_at = BASE_INODE_SIZE + extra_size;
-            if !extra_size.is_multiple_of(XATTR_ALIGNMENT) || body_at > self.inode_size {
-                return Err(inode.corrupt(Corruption::InodeExtraSize { size: extra_size }));
-            }
-            if body_at + XATTR_BODY_MIN_SIZE <= self.inode_size
-                && inode.u32(body_at + XATTR_MAGIC_AT)? == XATTR_MAGIC
-            {
-                let entries = inode.tail(body_at + XATTR_MAGIC_SIZE)?;
-                Self::read_entries(entries, 0, &mut xattrs)?;
-            }
+        if let Some(entries_at) = self.inode_xattrs_at(inode)? {
+            Self::read_entries(inode.tail(entries_at)?, 0, &mut xattrs)?;
         }
         let file_acl = u64::from(inode.u32(INODE_FILE_ACL_LOW)?)
             | (u64::from(inode.u16(INODE_FILE_ACL_HIGH)?) << 32);
@@ -274,26 +347,39 @@ impl RawExt4 {
         entries_at: usize,
         out: &mut Vec<(Xattr, Vec<u8>)>,
     ) -> Result<(), FsReadError> {
-        let mut at = entries_at;
-        while region.u32(at)? != XATTR_ENTRIES_END {
-            let name_len = usize::from(region.u8(at + XATTR_ENTRY_NAME_LEN)?);
-            if region.u8(at + XATTR_ENTRY_INDEX)? == XATTR_INDEX_SECURITY {
-                let name = region.slice(at + XATTR_ENTRY_HEADER_SIZE, name_len)?;
-                if let Some(xattr) = Xattr::from_security_suffix(name) {
-                    if region.u32(at + XATTR_ENTRY_VALUE_INODE)? != 0 {
-                        return Err(
-                            region.unsupported(UnsupportedLayout::XattrValueInInode { xattr })
-                        );
-                    }
-                    let value_at = usize::from(region.u16(at + XATTR_ENTRY_VALUE_OFFSET)?);
-                    let value_len =
-                        region.size(u64::from(region.u32(at + XATTR_ENTRY_VALUE_SIZE)?))?;
-                    out.push((xattr, region.slice(value_at, value_len)?.to_vec()));
-                }
+        for entry in xattr_entries(region, entries_at)? {
+            if entry.index()? != XATTR_INDEX_SECURITY {
+                continue;
             }
-            at += (XATTR_ENTRY_HEADER_SIZE + name_len).next_multiple_of(XATTR_ALIGNMENT);
+            let Some(xattr) = Xattr::from_security_suffix(entry.name()?) else {
+                continue;
+            };
+            if entry.value_inode()? != 0 {
+                return Err(region.unsupported(UnsupportedLayout::XattrValueInInode { xattr }));
+            }
+            let (value_at, value_len) = entry.value()?;
+            out.push((xattr, region.slice(value_at, value_len)?.to_vec()));
         }
         Ok(())
+    }
+
+    /// Where the bytes of a file stored in `inode` past those in its block map lie in the inode:
+    /// the offset and the length of the value of its `system.data` attribute, `None` when the
+    /// inode does not store that attribute.
+    fn inline_data_tail(
+        &self,
+        inode: StructureBytes<'_>,
+    ) -> Result<Option<(usize, usize)>, FsReadError> {
+        let Some(entries_at) = self.inode_xattrs_at(inode)? else {
+            return Ok(None);
+        };
+        for entry in xattr_entries(inode.tail(entries_at)?, 0)? {
+            if entry.index()? == XATTR_INDEX_SYSTEM && entry.name()? == INLINE_DATA_XATTR_NAME {
+                let (value_at, value_len) = entry.value()?;
+                return Ok(Some((entries_at + value_at, value_len)));
+            }
+        }
+        Ok(None)
     }
 
     pub(crate) fn read_dir(&self, number: u32) -> Result<Vec<DirectoryEntry>, FsReadError> {
@@ -344,6 +430,7 @@ impl RawExt4 {
         } else {
             blocks.extend(
                 self.read_extents(inode)?
+                    .leaves
                     .iter()
                     .flat_map(|extent| extent.start..extent.start + u64::from(extent.len))
                     .take(count),
@@ -353,15 +440,133 @@ impl RawExt4 {
     }
 
     pub(crate) fn stored_file(&self, number: u32) -> Result<StoredFile, FsReadError> {
-        let inode = self.inode(number)?;
+        let inode_at = self.inode_at(number)?;
+        let inode = self.inode_table.read(inode_at, self.inode_size)?;
         let inode = inode.as_view();
-        if inode.u32(INODE_FLAGS)? & INODE_FLAG_EXTENTS == 0 {
-            return Err(inode.unsupported(UnsupportedLayout::FileWithoutExtents));
-        }
         Ok(StoredFile {
             size: inode_size_of(inode)?,
-            runs: self.extent_runs(inode)?,
+            runs: self.file_map(inode_at, inode)?.runs,
         })
+    }
+
+    fn file_map(&self, inode_at: u64, inode: StructureBytes<'_>) -> Result<FileMap, FsReadError> {
+        let size = inode_size_of(inode)?;
+        let flags = inode.u32(INODE_FLAGS)?;
+        if flags & INODE_FLAG_INLINE_DATA != 0 {
+            return Ok(FileMap {
+                runs: self.inline_runs(inode_at, inode, size)?,
+                map_blocks: Vec::new(),
+            });
+        }
+        if flags & INODE_FLAG_EXTENTS == 0 {
+            return self.read_block_map(inode, size);
+        }
+        let tree = self.read_extents(inode)?;
+        Ok(FileMap {
+            runs: self.extent_runs(size, &tree.leaves)?,
+            map_blocks: tree.node_blocks,
+        })
+    }
+
+    /// The runs of a file of `size` bytes stored in `inode`: its first bytes in the block map of
+    /// the inode, the rest in its `system.data` attribute.
+    fn inline_runs(
+        &self,
+        inode_at: u64,
+        inode: StructureBytes<'_>,
+        size: u64,
+    ) -> Result<Vec<StoredRun>, FsReadError> {
+        if size == 0 {
+            return Ok(Vec::new());
+        }
+        let in_block_map = size.min(to_len(INODE_BLOCK_MAP_LEN));
+        let mut runs = vec![StoredRun {
+            file_offset: 0,
+            len: in_block_map,
+            image_offset: self.image.add(inode_at, to_len(INODE_BLOCK_MAP))?,
+            coding: RunCoding::Plain,
+        }];
+        let tail_len = size - in_block_map;
+        if tail_len > 0 {
+            let tail_at = self
+                .inline_data_tail(inode)?
+                .filter(|&(_, stored_len)| to_len(stored_len) >= tail_len)
+                .map(|(tail_at, _)| tail_at)
+                .ok_or_else(|| inode.corrupt(Corruption::InlineFileLargerThanInode { size }))?;
+            runs.push(StoredRun {
+                file_offset: in_block_map,
+                len: tail_len,
+                image_offset: self.image.add(inode_at, to_len(tail_at))?,
+                coding: RunCoding::Plain,
+            });
+        }
+        Ok(runs)
+    }
+
+    fn read_block_map(&self, inode: StructureBytes<'_>, size: u64) -> Result<FileMap, FsReadError> {
+        let map = inode.within(INODE_BLOCK_MAP, INODE_BLOCK_MAP_LEN)?;
+        let mut file = FileMap {
+            runs: Vec::new(),
+            map_blocks: Vec::new(),
+        };
+        for slot in 0..BLOCK_MAP_DIRECT_SLOTS {
+            let block = map.u32(slot * BLOCK_MAP_SLOT_SIZE)?;
+            self.map_block_map_entry(block, 0, to_len(slot), size, &mut file)?;
+        }
+        let mut first_block = to_len(BLOCK_MAP_DIRECT_SLOTS);
+        for (levels, slot) in (1..).zip(BLOCK_MAP_DIRECT_SLOTS..BLOCK_MAP_SLOTS) {
+            let block = map.u32(slot * BLOCK_MAP_SLOT_SIZE)?;
+            self.map_block_map_entry(block, levels, first_block, size, &mut file)?;
+            first_block += self.blocks_under_entry(levels);
+        }
+        Ok(file)
+    }
+
+    /// The number of file blocks that a block map entry maps through `levels` levels of indirect
+    /// blocks.
+    fn blocks_under_entry(&self, levels: u32) -> u64 {
+        to_len(self.block_size / BLOCK_MAP_SLOT_SIZE).pow(levels)
+    }
+
+    /// Adds the runs of the file blocks from `first_block` on that the block map entry `block`
+    /// maps through `levels` levels of indirect blocks, and those indirect blocks. An entry of 0
+    /// maps a hole.
+    fn map_block_map_entry(
+        &self,
+        block: u32,
+        levels: u32,
+        first_block: u64,
+        size: u64,
+        out: &mut FileMap,
+    ) -> Result<(), FsReadError> {
+        let block_size = to_len(self.block_size);
+        let file_offset = first_block * block_size;
+        if block == 0 || file_offset >= size {
+            return Ok(());
+        }
+        let block = u64::from(block);
+        let Some(child_levels) = levels.checked_sub(1) else {
+            out.runs.push(StoredRun {
+                file_offset,
+                len: block_size.min(size - file_offset),
+                image_offset: self.image.locate(0, block, self.block_size)?,
+                coding: RunCoding::Plain,
+            });
+            return Ok(());
+        };
+        out.map_blocks.push(block);
+        let table = self.block_through(&self.directory_blocks, block)?;
+        let blocks_under_child = self.blocks_under_entry(child_levels);
+        for n in 0..self.block_size / BLOCK_MAP_SLOT_SIZE {
+            self.map_block_map_entry(
+                table.u32(n * BLOCK_MAP_SLOT_SIZE)?,
+                child_levels,
+                first_block + to_len(n) * blocks_under_child,
+                size,
+                out,
+            )?;
+        }
+        Ok(())
     }
 
     pub(crate) fn data_ranges(&self, number: u32) -> Result<Vec<Range<u64>>, FsReadError> {
@@ -376,7 +581,7 @@ impl RawExt4 {
         }
         if flags & INODE_FLAG_EXTENTS != 0 {
             return Ok(self
-                .extent_runs(inode)?
+                .extent_runs(inode_size_of(inode)?, &self.read_extents(inode)?.leaves)?
                 .iter()
                 .map(StoredRun::image_range)
                 .collect());
@@ -385,18 +590,52 @@ impl RawExt4 {
         let count = clamp_len(inode_size_of(inode)?.div_ceil(block_size), usize::MAX);
         self.data_blocks(inode, count)?
             .into_iter()
-            .map(|block| {
-                let start = self.image.locate(0, block, self.block_size)?;
-                Ok(start..self.image.add(start, block_size)?)
-            })
+            .map(|block| self.block_range(block))
             .collect()
     }
 
-    fn extent_runs(&self, inode: StructureBytes<'_>) -> Result<Vec<StoredRun>, FsReadError> {
-        let size = inode_size_of(inode)?;
+    pub(crate) fn span(&self, number: u32) -> Result<RangeInclusive<u64>, FsReadError> {
+        let inode_at = self.inode_at(number)?;
+        let inode_bytes = inode_at..self.image.add(inode_at, to_len(self.inode_size))?;
+        let inode = self.inode_table.read(inode_at, self.inode_size)?;
+        let file = self.file_map(inode_at, inode.as_view())?;
+        let map_blocks = file
+            .map_blocks
+            .iter()
+            .map(|&block| self.block_range(block))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(span_of(
+            inode_bytes,
+            map_blocks
+                .into_iter()
+                .chain(file.runs.iter().map(StoredRun::image_range)),
+        ))
+    }
+
+    fn block_range(&self, block: u64) -> Result<Range<u64>, FsReadError> {
+        let start = self.image.locate(0, block, self.block_size)?;
+        Ok(start..self.image.add(start, to_len(self.block_size))?)
+    }
+
+    /// The number of an inode of the image, `None` when `inode` is outside the inode numbers of
+    /// the image.
+    pub(crate) fn inode_number(&self, inode: InodeNumber) -> Option<u32> {
+        u32::try_from(inode.get())
+            .ok()
+            .filter(|number| (1..=self.inodes_count).contains(number))
+    }
+
+    /// The mode of inode `number`, `None` when the inode is free: no directory entry links to it.
+    pub(crate) fn mode_in_use(&self, number: u32) -> Result<Option<u16>, FsReadError> {
+        let inode = self.inode(number)?;
+        let mode = inode.u16(INODE_MODE)?;
+        Ok((inode.u16(INODE_LINKS_COUNT)? != 0).then_some(mode))
+    }
+
+    fn extent_runs(&self, size: u64, extents: &[Extent]) -> Result<Vec<StoredRun>, FsReadError> {
         let block_size = to_len(self.block_size);
         let mut runs = Vec::new();
-        for extent in self.read_extents(inode)? {
+        for extent in extents {
             let file_offset = u64::from(extent.logical) * block_size;
             if !extent.initialized || file_offset >= size {
                 continue;
@@ -429,22 +668,25 @@ impl RawExt4 {
         Ok(image_offset.map(|image_offset| DataStart { image_offset }))
     }
 
-    fn read_extents(&self, inode: StructureBytes<'_>) -> Result<Vec<Extent>, FsReadError> {
+    fn read_extents(&self, inode: StructureBytes<'_>) -> Result<ExtentTree, FsReadError> {
         let map = inode.within(INODE_BLOCK_MAP, INODE_BLOCK_MAP_LEN)?;
         let depth = map.u16(EXTENT_HEADER_DEPTH)?;
         if depth > MAX_EXTENT_DEPTH {
             return Err(map.corrupt(Corruption::ExtentTreeDepth { depth }));
         }
-        let mut extents = Vec::new();
-        self.collect_extents(map, depth, &mut extents)?;
-        Ok(extents)
+        let mut tree = ExtentTree {
+            leaves: Vec::new(),
+            node_blocks: Vec::new(),
+        };
+        self.collect_extents(map, depth, &mut tree)?;
+        Ok(tree)
     }
 
     fn collect_extents(
         &self,
         node: StructureBytes<'_>,
         depth: u16,
-        out: &mut Vec<Extent>,
+        out: &mut ExtentTree,
     ) -> Result<(), FsReadError> {
         if node.u16(EXTENT_HEADER_MAGIC)? != EXTENT_MAGIC || node.u16(EXTENT_HEADER_DEPTH)? != depth
         {
@@ -457,11 +699,12 @@ impl RawExt4 {
                 let child = u64::from(entry.u32(EXTENT_INDEX_LEAF_LOW)?)
                     | (u64::from(entry.u16(EXTENT_INDEX_LEAF_HIGH)?) << 32);
                 let node = self.block_through(&self.directory_blocks, child)?;
+                out.node_blocks.push(child);
                 self.collect_extents(node.as_view(), child_depth, out)?;
             } else {
                 let stored_len = entry.u16(EXTENT_LEAF_LEN)?;
                 let initialized = stored_len <= EXTENT_UNINITIALIZED_LEN;
-                out.push(Extent {
+                out.leaves.push(Extent {
                     logical: entry.u32(EXTENT_LEAF_BLOCK)?,
                     start: u64::from(entry.u32(EXTENT_LEAF_START_LOW)?)
                         | (u64::from(entry.u16(EXTENT_LEAF_START_HIGH)?) << 32),

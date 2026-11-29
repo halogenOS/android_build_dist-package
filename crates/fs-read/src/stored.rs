@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 use byte_io::to_len;
 
@@ -61,4 +61,19 @@ impl Lz4Padding {
             Self::ZerosAfter => [block, zeros].concat(),
         }
     }
+}
+
+/// The bytes of the image from the first to the last byte of the inode of a file and of `parts`,
+/// the other places that a read of the file reads.
+pub(crate) fn span_of(
+    inode: Range<u64>,
+    parts: impl IntoIterator<Item = Range<u64>>,
+) -> RangeInclusive<u64> {
+    let (start, end) = parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .fold((inode.start, inode.end), |(start, end), part| {
+            (start.min(part.start), end.max(part.end))
+        });
+    start..=end - 1
 }

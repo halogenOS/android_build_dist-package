@@ -53,6 +53,12 @@ impl ImageBytes {
         self.fetch(at, self.available(at, max_len))
     }
 
+    /// Whether the image has the `len` bytes at `at`.
+    pub(crate) fn holds(&self, at: u64, len: usize) -> bool {
+        at.checked_add(to_len(len))
+            .is_some_and(|end| end <= self.source.len())
+    }
+
     pub(crate) fn add(&self, base: u64, offset: u64) -> Result<u64, FsReadError> {
         base.checked_add(offset)
             .ok_or_else(|| self.corrupt(Corruption::OffsetOverflows))

@@ -73,6 +73,7 @@ pub const EXTENT_HEADER_DEPTH: usize = 0x06;
 const EXTENT_HEADER_SIZE: usize = 12;
 const EXTENT_SIZE: usize = 12;
 const EXTENT_INDEX_LEAF_LOW: usize = 0x04;
+const EXTENT_LEAF_BLOCK: usize = 0x00;
 const EXTENT_LEAF_LEN: usize = 0x04;
 const EXTENT_LEAF_START_LOW: usize = 0x08;
 const EXTENT_UNINITIALIZED_LEN: u16 = 32768;
@@ -97,6 +98,8 @@ const MODE_FIFO: u16 = 0o010_000;
 
 const INODES_PER_GROUP: usize = 16;
 pub const ROOT_INODE: u32 = 2;
+const XATTR_INDEX_SYSTEM: u8 = 7;
+const INLINE_DATA_XATTR_NAME: &str = "data";
 
 #[derive(Clone, Copy)]
 pub struct Ext4Layout {
@@ -235,6 +238,11 @@ impl Ext4Image {
         let at = self.inode_offset(number) + INODE_FLAGS;
         let flags = u32::from_le_bytes(self.bytes[at..at + 4].try_into().unwrap());
         put_u32(&mut self.bytes, at, flags | flag);
+    }
+
+    pub fn set_links_count(&mut self, number: u32, count: u16) {
+        let at = self.inode_offset(number) + INODE_LINKS;
+        put_u16(&mut self.bytes, at, count);
     }
 
     pub fn set_attribute_block(&mut self, number: u32, block: usize) {
@@ -461,8 +469,8 @@ fn with_nul(label: &str) -> Vec<u8> {
 
 pub const BIN_INODE: u32 = 12;
 const CND_INODE: u32 = 13;
-const LINK_INODE: u32 = 14;
-const FIFO_INODE: u32 = 15;
+pub const LINK_INODE: u32 = 14;
+pub const FIFO_INODE: u32 = 15;
 pub const ROOT_DIR_BLOCK: usize = 3;
 pub const BIN_DIR_BLOCK: usize = 4;
 const FILE_BLOCK: usize = 5;
@@ -840,4 +848,210 @@ pub fn far_directory_ext4() -> (Ext4Image, Range<usize>) {
     );
     let at = image.block_offset(far_dir);
     (image, at..at + block_size)
+}
+
+pub const FRAGMENTED_FILE_NAME: &str = "fragmented";
+pub const EMPTY_FILE_NAME: &str = "empty";
+pub const FRAGMENTED_INODE: u32 = 12;
+pub const EMPTY_INODE: u32 = 13;
+
+/// An image with a file of two extents, listed by a leaf block after its data and with a hole of
+/// one block between them, and an empty file.
+pub struct FragmentedExt4 {
+    pub image: Ext4Image,
+    pub content: Vec<u8>,
+    pub leaf: Range<usize>,
+}
+
+fn extent_leaves(len: usize, extents: &[(u32, u16, usize)]) -> Vec<u8> {
+    let mut node = vec![0; len];
+    write_extent_header(&mut node, 0);
+    put_u16(&mut node, EXTENT_HEADER_ENTRIES, to_u16(extents.len()));
+    for (n, &(logical, blocks, start)) in extents.iter().enumerate() {
+        let at = EXTENT_HEADER_SIZE + n * EXTENT_SIZE;
+        put_u32(&mut node, at + EXTENT_LEAF_BLOCK, logical);
+        put_u16(&mut node, at + EXTENT_LEAF_LEN, blocks);
+        put_u32(&mut node, at + EXTENT_LEAF_START_LOW, to_u32(start));
+    }
+    node
+}
+
+pub fn fragmented_ext4() -> FragmentedExt4 {
+    const TAIL_LEN: usize = 100;
+    let mut image = Ext4Image::new(Ext4Layout::DEFAULT);
+    let block_size = image.layout.block_size;
+    let root_dir = image.allocate_block();
+    image.write_inode(
+        ROOT_INODE,
+        &Ext4Inode::new(
+            MODE_DIRECTORY | 0o755,
+            block_size,
+            0,
+            block_map(&[root_dir], 0),
+        ),
+    );
+    image.write_dir_block(
+        root_dir,
+        &[
+            (ROOT_INODE, FILE_TYPE_DIRECTORY, "."),
+            (ROOT_INODE, FILE_TYPE_DIRECTORY, ".."),
+            (FRAGMENTED_INODE, FILE_TYPE_REGULAR, FRAGMENTED_FILE_NAME),
+            (EMPTY_INODE, FILE_TYPE_REGULAR, EMPTY_FILE_NAME),
+        ],
+    );
+    let head = image.allocate_block();
+    let other = image.allocate_block();
+    let tail = image.allocate_block();
+    let leaf = image.allocate_block();
+    image.write_block(head, &vec![b'h'; block_size]);
+    image.write_block(other, &vec![b'o'; block_size]);
+    image.write_block(tail, &vec![b't'; block_size]);
+    image.write_block(
+        leaf,
+        &extent_leaves(block_size, &[(0, 1, head), (2, 1, tail)]),
+    );
+    let content = [
+        vec![b'h'; block_size],
+        vec![0; block_size],
+        vec![b't'; TAIL_LEN],
+    ]
+    .concat();
+    image.write_inode(
+        FRAGMENTED_INODE,
+        &Ext4Inode::new(
+            MODE_REGULAR | 0o644,
+            content.len(),
+            INODE_FLAG_EXTENTS,
+            extent_index_map(leaf),
+        ),
+    );
+    image.write_inode(
+        EMPTY_INODE,
+        &Ext4Inode::new(
+            MODE_REGULAR | 0o644,
+            0,
+            INODE_FLAG_EXTENTS,
+            extent_leaves(INODE_BLOCK_MAP_LEN, &[]),
+        ),
+    );
+    let leaf_at = image.block_offset(leaf);
+    FragmentedExt4 {
+        image,
+        content,
+        leaf: leaf_at..leaf_at + block_size,
+    }
+}
+
+pub const MAPPED_FILE_NAME: &str = "mapped";
+pub const MAPPED_INODE: u32 = 12;
+
+/// An image with a file stored in a block map, whose second direct entry is a hole and whose last
+/// two blocks are listed by a single indirect block after them.
+pub struct BlockMapExt4 {
+    pub image: Ext4Image,
+    pub content: Vec<u8>,
+    pub indirect: Range<usize>,
+}
+
+pub fn block_map_ext4() -> BlockMapExt4 {
+    const TAIL_LEN: usize = 100;
+    let mut image = Ext4Image::new(Ext4Layout::DEFAULT);
+    let block_size = image.layout.block_size;
+    let root_dir = image.allocate_block();
+    image.write_inode(
+        ROOT_INODE,
+        &Ext4Inode::new(
+            MODE_DIRECTORY | 0o755,
+            block_size,
+            0,
+            block_map(&[root_dir], 0),
+        ),
+    );
+    image.write_dir_block(
+        root_dir,
+        &[
+            (ROOT_INODE, FILE_TYPE_DIRECTORY, "."),
+            (ROOT_INODE, FILE_TYPE_DIRECTORY, ".."),
+            (MAPPED_INODE, FILE_TYPE_REGULAR, MAPPED_FILE_NAME),
+        ],
+    );
+    let mut content = Vec::new();
+    let mut direct = Vec::new();
+    for slot in 0..BLOCK_MAP_DIRECT_SLOTS {
+        if slot == 1 {
+            direct.push(0);
+            content.extend(vec![0; block_size]);
+            continue;
+        }
+        let block = image.allocate_block();
+        let byte = b'a' + u8::try_from(slot).unwrap();
+        image.write_block(block, &vec![byte; block_size]);
+        direct.push(block);
+        content.extend(vec![byte; block_size]);
+    }
+    let listed = [image.allocate_block(), image.allocate_block()];
+    image.write_block(listed[0], &vec![b'x'; block_size]);
+    image.write_block(listed[1], &vec![b'y'; block_size]);
+    content.extend(vec![b'x'; block_size]);
+    content.extend(vec![b'y'; TAIL_LEN]);
+    let table = image.allocate_block();
+    image.write_block_table(table, &listed);
+    image.write_inode(
+        MAPPED_INODE,
+        &Ext4Inode::new(
+            MODE_REGULAR | 0o644,
+            content.len(),
+            0,
+            block_map(&direct, table),
+        ),
+    );
+    let table_at = image.block_offset(table);
+    BlockMapExt4 {
+        image,
+        content,
+        indirect: table_at..table_at + block_size,
+    }
+}
+
+pub const INLINE_FILE_NAME: &str = "inline";
+pub const INLINE_INODE: u32 = 12;
+
+/// An image with a file of 80 bytes stored in its inode: 60 in its block map, the rest in its
+/// `system.data` attribute.
+pub fn inline_ext4() -> (Ext4Image, Vec<u8>) {
+    let content: Vec<u8> = (0..80).collect();
+    let mut image = Ext4Image::new(Ext4Layout::DEFAULT);
+    let block_size = image.layout.block_size;
+    let root_dir = image.allocate_block();
+    image.write_inode(
+        ROOT_INODE,
+        &Ext4Inode::new(
+            MODE_DIRECTORY | 0o755,
+            block_size,
+            0,
+            block_map(&[root_dir], 0),
+        ),
+    );
+    image.write_dir_block(
+        root_dir,
+        &[
+            (ROOT_INODE, FILE_TYPE_DIRECTORY, "."),
+            (ROOT_INODE, FILE_TYPE_DIRECTORY, ".."),
+            (INLINE_INODE, FILE_TYPE_REGULAR, INLINE_FILE_NAME),
+        ],
+    );
+    let (in_block_map, in_attribute) = content.split_at(INODE_BLOCK_MAP_LEN);
+    image.write_inode(
+        INLINE_INODE,
+        &Ext4Inode {
+            body_xattrs: &[(XATTR_INDEX_SYSTEM, INLINE_DATA_XATTR_NAME, in_attribute)],
+            ..Ext4Inode::new(
+                MODE_REGULAR | 0o644,
+                content.len(),
+                INODE_FLAG_INLINE_DATA,
+                in_block_map.to_vec(),
+            )
+        },
+    );
+    (image, content)
 }

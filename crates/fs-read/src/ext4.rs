@@ -1,8 +1,8 @@
 use std::cell::{OnceCell, RefCell, RefMut};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 
-use byte_io::{Body, BodyReader, ByteSource, SourceError};
+use byte_io::{Body, BodyReader, ByteSource, SourceError, clamp_len, to_len};
 use ext4_view::{Ext4, Ext4Error, File, FileType};
 use file_meta::Metadata;
 
@@ -11,7 +11,8 @@ use crate::ext4_raw::{ROOT_INODE, RawExt4};
 use crate::inode::{NoMetadata, VisitedDirectories, join_relative};
 use crate::reader::{ReadFailure, SourceReader};
 use crate::{
-    DataStart, Entry, FilePlace, Format, IMAGE_ROOT, ImageFile, StoredFile, Walked, WalkedEntry,
+    DataStart, Entry, FilePlace, Format, IMAGE_ROOT, ImageFile, InodeNumber, StoredFile, Walked,
+    WalkedEntry,
 };
 
 const FILE_TYPE_MASK: u16 = 0o17_0000;
@@ -273,6 +274,60 @@ impl BodyReader for Ext4BodyReader<'_> {
     }
 }
 
+/// The bytes of a file read from the image through where it stores them.
+struct StoredBody {
+    image: Rc<dyn ByteSource>,
+    stored: StoredFile,
+}
+
+impl Body for StoredBody {
+    fn len(&self) -> u64 {
+        self.stored.size
+    }
+
+    fn open(&self) -> Result<Box<dyn BodyReader + '_>, SourceError> {
+        Ok(Box::new(StoredBodyReader {
+            body: self,
+            position: 0,
+            run: 0,
+        }))
+    }
+}
+
+struct StoredBodyReader<'a> {
+    body: &'a StoredBody,
+    position: u64,
+    run: usize,
+}
+
+impl BodyReader for StoredBodyReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, SourceError> {
+        let StoredFile { size, runs } = &self.body.stored;
+        while runs
+            .get(self.run)
+            .is_some_and(|run| run.file_offset + run.len <= self.position)
+        {
+            self.run += 1;
+        }
+        let (part_end, stored_at) = match runs.get(self.run) {
+            Some(run) if run.file_offset <= self.position => (
+                run.file_offset + run.len,
+                Some(run.image_offset + (self.position - run.file_offset)),
+            ),
+            Some(run) => (run.file_offset, None),
+            None => (*size, None),
+        };
+        let part_len = clamp_len(part_end - self.position, buf.len());
+        let part = &mut buf[..part_len];
+        match stored_at {
+            Some(at) => self.body.image.read_at(at, part)?,
+            None => part.fill(0),
+        }
+        self.position += to_len(part.len());
+        Ok(part.len())
+    }
+}
+
 pub(crate) fn walk_ext4(source: Rc<dyn ByteSource>) -> Result<Walked<()>, FsReadError> {
     walk_tree(&Ext4Image::load(source)?, NoMetadata)
 }
@@ -358,6 +413,14 @@ impl Ext4FilePlace {
     pub(crate) fn data_ranges(&self) -> Result<Vec<Range<u64>>, FsReadError> {
         self.raw.data_ranges(self.number)
     }
+
+    pub(crate) fn inode(&self) -> InodeNumber {
+        InodeNumber::new(u64::from(self.number))
+    }
+
+    pub(crate) fn span(&self) -> Result<RangeInclusive<u64>, FsReadError> {
+        self.raw.span(self.number)
+    }
 }
 
 impl Ext4Files {
@@ -395,6 +458,41 @@ impl Ext4Files {
                 })
             })
             .transpose()
+    }
+
+    pub(crate) fn file_by_inode(
+        &self,
+        inode: InodeNumber,
+    ) -> Result<Option<ImageFile>, FsReadError> {
+        let raw = self.raw()?;
+        self.regular_inode_numbered(inode)?
+            .map(|number| {
+                Ok(ImageFile {
+                    body: Rc::new(StoredBody {
+                        image: Rc::clone(&self.source),
+                        stored: raw.stored_file(number)?,
+                    }),
+                    place: FilePlace::Ext4(Ext4FilePlace {
+                        raw: Rc::clone(raw),
+                        number,
+                    }),
+                })
+            })
+            .transpose()
+    }
+
+    /// The number of the inode `inode` names, `None` when the image has no inode of that number
+    /// or the inode is free or no regular file.
+    fn regular_inode_numbered(&self, inode: InodeNumber) -> Result<Option<u32>, FsReadError> {
+        let raw = self.raw()?;
+        let Some(number) = raw.inode_number(inode) else {
+            return Ok(None);
+        };
+        let mode = raw.mode_in_use(number)?;
+        Ok(mode
+            .and_then(InodeKind::of_mode)
+            .is_some_and(|kind| matches!(kind, InodeKind::Regular))
+            .then_some(number))
     }
 
     fn regular_inode(&self, path: &str) -> Result<Option<u32>, FsReadError> {

@@ -7,7 +7,7 @@ use byte_io::to_len;
 
 use super::CompressedFile;
 use super::decode::{Coding, PclusterAlgorithm};
-use super::index::{Extent, Extents};
+use super::index::{Extent, Extents, index_end};
 use crate::error::{Corruption, FsReadError, UnsupportedLayout};
 use crate::{Lz4Padding, RunCoding, StoredRun};
 
@@ -38,6 +38,11 @@ pub(crate) fn pcluster_ranges(
         }
     }
     Ok(ranges)
+}
+
+/// The bytes of the image from the map header of the file to the end of its index.
+pub(crate) fn index_range(file: &CompressedFile, size: u64) -> Result<Range<u64>, FsReadError> {
+    Ok(file.header_at..index_end(file, size)?)
 }
 
 /// The first run of the file that stores bytes, without reading the index past it.

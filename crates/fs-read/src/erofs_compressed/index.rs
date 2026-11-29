@@ -123,6 +123,10 @@ impl MapHeader {
             blocks_per_cluster: 1 << above_block,
         })
     }
+
+    const fn cluster_size(&self) -> u64 {
+        1 << self.cluster_bits
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -220,7 +224,7 @@ struct ClusterIndex {
 }
 
 impl ClusterIndex {
-    fn open(file: &CompressedFile, header: &MapHeader, count: u64) -> Result<Self, FsReadError> {
+    fn open(file: &CompressedFile, header: &MapHeader, size: u64) -> Result<Self, FsReadError> {
         let first_entry = match file.index {
             IndexLayout::Full => FULL_INDEX_OFFSET,
             IndexLayout::Compact => {
@@ -237,8 +241,29 @@ impl ClusterIndex {
             entries: ReadWindow::new(file.image.clone(), file.block_size),
             layout: file.index,
             first_at: file.image.add(file.header_at, first_entry)?,
-            count,
+            count: size.div_ceil(header.cluster_size()),
         })
+    }
+
+    fn zones(&self) -> CompactZones {
+        CompactZones::new(self.first_at, self.count)
+    }
+
+    fn end(&self) -> Result<u64, FsReadError> {
+        let Some(last) = self.count.checked_sub(1) else {
+            return Ok(self.first_at);
+        };
+        let (at, len) = match self.layout {
+            IndexLayout::Full => (
+                self.image.locate(self.first_at, last, FULL_ENTRY_LEN)?,
+                FULL_ENTRY_LEN,
+            ),
+            IndexLayout::Compact => match self.zones().locate(&self.image, last)? {
+                Place::Group { at, .. } => (at, GROUP_LEN),
+                Place::Pack { at, .. } => (at, PACK_LEN),
+            },
+        };
+        self.image.add(at, to_len(len))
     }
 
     fn cluster(&self, number: u64) -> Result<Lcluster, FsReadError> {
@@ -246,12 +271,10 @@ impl ClusterIndex {
             IndexLayout::Full => {
                 self.full_cluster(self.image.locate(self.first_at, number, FULL_ENTRY_LEN)?)
             }
-            IndexLayout::Compact => {
-                match CompactZones::new(self.first_at, self.count).locate(&self.image, number)? {
-                    Place::Group { at, entry } => self.group_cluster(at, entry),
-                    Place::Pack { at, entry } => self.pack_cluster(at, entry),
-                }
-            }
+            IndexLayout::Compact => match self.zones().locate(&self.image, number)? {
+                Place::Group { at, entry } => self.group_cluster(at, entry),
+                Place::Pack { at, entry } => self.pack_cluster(at, entry),
+            },
         }
     }
 
@@ -297,6 +320,11 @@ impl ClusterIndex {
     }
 }
 
+/// The offset right after the last entry of the index of a compressed file of `size` bytes.
+pub(super) fn index_end(file: &CompressedFile, size: u64) -> Result<u64, FsReadError> {
+    ClusterIndex::open(file, &MapHeader::read(file)?, size)?.end()
+}
+
 pub(super) struct Extent {
     pub(super) start: u64,
     pub(super) coding: Coding,
@@ -326,13 +354,12 @@ pub(super) struct Extents {
 impl Extents {
     pub(super) fn open(file: &CompressedFile, size: u64) -> Result<Self, FsReadError> {
         let header = MapHeader::read(file)?;
-        let cluster_size = 1_u64 << header.cluster_bits;
-        let index = ClusterIndex::open(file, &header, size.div_ceil(cluster_size))?;
+        let index = ClusterIndex::open(file, &header, size)?;
         let mut extents = Self {
             index,
             size,
             upcoming: None,
-            cluster_size,
+            cluster_size: header.cluster_size(),
             blocks_per_cluster: header.blocks_per_cluster,
             algorithms: header.algorithms,
             big: header.advise & ADVISE_BIG_PCLUSTER != 0,

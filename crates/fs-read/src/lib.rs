@@ -8,6 +8,7 @@ mod ext4;
 mod ext4_raw;
 mod image_bytes;
 mod inode;
+mod inode_number;
 mod reader;
 mod stored;
 mod structure;
@@ -16,10 +17,11 @@ pub mod testing;
 
 pub use erofs_compressed::PclusterAlgorithm;
 pub use error::{Corruption, FsReadError, UnknownMagic, UnsupportedLayout};
+pub use inode_number::InodeNumber;
 pub use stored::{DataStart, Lz4Padding, RunCoding, StoredFile, StoredRun};
 
 use std::fmt;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -200,6 +202,30 @@ impl ImageFile {
             FilePlace::Ext4(place) => place.data_ranges(),
         }
     }
+
+    /// The number of the inode of the file, by which [`ImageFiles::file_by_inode`] opens it.
+    #[must_use]
+    pub fn inode(&self) -> InodeNumber {
+        match &self.place {
+            FilePlace::Erofs(place) => place.inode(),
+            FilePlace::Ext4(place) => place.inode(),
+        }
+    }
+
+    /// The bytes of the image that the file opened by its inode reads, its first and its last byte
+    /// as offsets in the image: its inode, the index of its data (the extent tree blocks or the
+    /// indirect blocks of ext4, the compressed index of EROFS) and its data. The span of a file that stores no bytes is its
+    /// inode.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the inode, the index or the block map of the file cannot be read.
+    pub fn span(&self) -> Result<RangeInclusive<u64>, FsReadError> {
+        match &self.place {
+            FilePlace::Erofs(place) => place.span(),
+            FilePlace::Ext4(place) => place.span(),
+        }
+    }
 }
 
 pub struct ImageFiles(Lookup);
@@ -245,6 +271,20 @@ impl ImageFiles {
         match &self.0 {
             Lookup::Erofs(files) => files.stored_file(path),
             Lookup::Ext4(files) => files.stored_file(path),
+        }
+    }
+
+    /// The regular file whose inode has the number `inode`, as [`ImageFile::inode`] gives it, or
+    /// `None` when that inode is no regular file in use or the image has no inode of that number.
+    /// Reads the inode and what reading the file needs, and no directory.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the inode or the layout of the file cannot be read.
+    pub fn file_by_inode(&self, inode: InodeNumber) -> Result<Option<ImageFile>, FsReadError> {
+        match &self.0 {
+            Lookup::Erofs(files) => files.file_by_inode(inode),
+            Lookup::Ext4(files) => files.file_by_inode(inode),
         }
     }
 }

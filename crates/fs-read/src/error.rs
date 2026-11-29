@@ -52,6 +52,7 @@ pub enum Corruption {
     DirectoryEntryLength,
     ExtentTreeDepth { depth: u16 },
     ExtentNodeHeader,
+    InlineFileLargerThanInode { size: u64 },
     BlockSizeBits { bits: u8 },
     SharedAttributesPastArea,
     PclustersNotInOrder,
@@ -102,6 +103,10 @@ impl fmt::Display for Corruption {
             Self::ExtentNodeHeader => {
                 f.write_str("an extent tree node has the wrong magic or the wrong depth")
             }
+            Self::InlineFileLargerThanInode { size } => write!(
+                f,
+                "a file stored in its inode has {size} bytes, more than its inode stores"
+            ),
             Self::BlockSizeBits { bits } => write!(
                 f,
                 "block size 1 << {bits} is outside 512 bytes up to 64 KiB"
@@ -136,7 +141,6 @@ pub enum UnsupportedLayout {
     HolePcluster,
     PclusterAlgorithm { algorithm: PclusterAlgorithm },
     DataLayout { layout: u16 },
-    FileWithoutExtents,
     MultiBlockPcluster { blocks: u32 },
 }
 
@@ -166,9 +170,6 @@ impl fmt::Display for UnsupportedLayout {
                 f,
                 "a file has the data layout {layout}, and only consecutive blocks, inline and compressed data are read"
             ),
-            Self::FileWithoutExtents => {
-                f.write_str("a file stores its data without an extent tree")
-            }
             Self::MultiBlockPcluster { blocks } => write!(
                 f,
                 "an LZ4 pcluster has {blocks} blocks, and the reader fills only pclusters of one block"

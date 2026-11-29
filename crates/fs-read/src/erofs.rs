@@ -1,5 +1,5 @@
 use std::cell::{OnceCell, RefCell};
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 
 use byte_io::{Body, BodyReader, ByteSource, SourceError, to_len};
@@ -13,7 +13,8 @@ use crate::error::FsReadError;
 use crate::inode::{NoMetadata, VisitedDirectories, join_relative};
 use crate::reader::{ReadFailure, SourceReader};
 use crate::{
-    DataStart, Entry, FilePlace, Format, IMAGE_ROOT, ImageFile, StoredFile, Walked, WalkedEntry,
+    DataStart, Entry, FilePlace, Format, IMAGE_ROOT, ImageFile, InodeNumber, StoredFile, Walked,
+    WalkedEntry,
 };
 
 trait ErofsInodes {
@@ -249,6 +250,14 @@ impl ErofsFilePlace {
     pub(crate) fn data_ranges(&self) -> Result<Vec<Range<u64>>, FsReadError> {
         self.volume.raw()?.data_ranges(self.nid)
     }
+
+    pub(crate) const fn inode(&self) -> InodeNumber {
+        InodeNumber::new(self.nid.node())
+    }
+
+    pub(crate) fn span(&self) -> Result<RangeInclusive<u64>, FsReadError> {
+        self.volume.raw()?.span(self.nid)
+    }
 }
 
 impl ErofsFiles {
@@ -257,21 +266,38 @@ impl ErofsFiles {
     }
 
     pub(crate) fn file(&self, path: &str) -> Result<Option<ImageFile>, FsReadError> {
-        self.find_regular(path)?
-            .map(|(node, len)| {
-                Ok(ImageFile {
-                    body: Rc::new(ErofsBody {
-                        volume: Rc::clone(&self.0),
-                        node,
-                        len,
-                    }),
-                    place: FilePlace::Erofs(ErofsFilePlace {
-                        volume: Rc::clone(&self.0),
-                        nid: Nid::from_node(node),
-                    }),
-                })
-            })
-            .transpose()
+        Ok(self
+            .find_regular(path)?
+            .map(|(node, len)| self.image_file(node, len)))
+    }
+
+    pub(crate) fn file_by_inode(
+        &self,
+        inode: InodeNumber,
+    ) -> Result<Option<ImageFile>, FsReadError> {
+        let volume = &self.0;
+        let node = inode.get();
+        if !volume.raw()?.holds_inode(Nid::from_node(node)) {
+            return Ok(None);
+        }
+        let metadata = volume
+            .with_fs(|fs, cx| fs.metadata(node, cx))
+            .map_err(|error| volume.walk_error(error, FsReadError::WalkErofs))?;
+        Ok((metadata.kind == FileKind::Regular).then(|| self.image_file(node, metadata.size)))
+    }
+
+    fn image_file(&self, node: NodeId, len: u64) -> ImageFile {
+        ImageFile {
+            body: Rc::new(ErofsBody {
+                volume: Rc::clone(&self.0),
+                node,
+                len,
+            }),
+            place: FilePlace::Erofs(ErofsFilePlace {
+                volume: Rc::clone(&self.0),
+                nid: Nid::from_node(node),
+            }),
+        }
     }
 
     pub(crate) fn stored_file(&self, path: &str) -> Result<Option<StoredFile>, FsReadError> {
