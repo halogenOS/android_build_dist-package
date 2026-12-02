@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::str::FromStr;
 
@@ -15,31 +15,13 @@ use sha256::Sha256Digest;
 use super::StockFileSpansError;
 use crate::dist_folder::DistFolder;
 use crate::image_contents::describe_image;
+use crate::temp_folder::TempFolder;
 use crate::unfree_files::{UnfreeFiles, UnfreeOrigin};
 
 const PART_ADDRESS: &str = "https://github.com/maker/firmware/releases/download/v1";
 const ARCHIVE_PATH: &str = "vendor/etc/display/panel.json";
 const PACKAGE_PATH: &str = "vendor/etc/wifi/config.ini";
 const CONTENT: &[u8] = b"the bytes of a stock file";
-
-struct TempFolder(PathBuf);
-
-impl TempFolder {
-    fn new(test: &str) -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "dist-package-stock-file-spans-{}-{test}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for TempFolder {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
 
 fn part_digests() -> [Sha256Digest; 2] {
     [Sha256Digest::of(b"part 1"), Sha256Digest::of(b"part 2")]
@@ -144,12 +126,12 @@ fn without_a_spans_file_no_stock_file_has_a_span() {
 
 #[test]
 fn a_span_arrives_in_the_stock_file_of_the_manifest() {
-    let folder = TempFolder::new("manifest");
-    let tree = folder.0.join("panel.json");
+    let folder = TempFolder::new("stock-file-spans-manifest");
+    let tree = folder.path().join("panel.json");
     fs::write(&tree, CONTENT).unwrap();
     let mut files = unfree_files(&tree);
     files.attach_spans_of(&listed_spans()).unwrap();
-    let dist = DistFolder::create(&folder.0.join("dist")).unwrap();
+    let dist = DistFolder::create(&folder.path().join("dist")).unwrap();
     let entries = [(
         "etc/display/panel.json".to_owned(),
         Entry::File {
@@ -194,8 +176,8 @@ fn a_span_whose_sha256_differs_from_the_listed_stock_file_is_refused() {
 
 #[test]
 fn the_refusal_names_the_spans_file_the_source_path_and_both_digests() {
-    let folder = TempFolder::new("refusal");
-    let spans = folder.0.join("stock-file-spans.json");
+    let folder = TempFolder::new("stock-file-spans-refusal");
+    let spans = folder.path().join("stock-file-spans.json");
     let other = Sha256Digest::of(b"other bytes");
     fs::write(
         &spans,

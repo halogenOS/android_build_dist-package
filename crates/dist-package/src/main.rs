@@ -21,6 +21,8 @@ mod raw_image;
 mod repository_sbom;
 mod signed_package;
 mod target_files;
+#[cfg(test)]
+mod temp_folder;
 mod uncompressed_payload;
 mod unfree_files;
 mod written_bytes;

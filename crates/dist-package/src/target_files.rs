@@ -12,11 +12,16 @@ use release::{
     SuperGroup, SuperGroupName, SuperPartition,
 };
 
+use self::property_partition::{PropertyPartition, UnknownPropertyPartition};
 use crate::android_info::read_requirements;
 use crate::error::{BuildFileFault, CommandError};
 use crate::fastboot_info::{InstallCommand, read_install_commands};
 use crate::files::read_text;
 use crate::raw_image::RawImage;
+
+mod property_partition;
+#[cfg(test)]
+mod tests;
 
 const MISC_INFO: &str = "META/misc_info.txt";
 const AB_PARTITIONS: &str = "META/ab_partitions.txt";
@@ -30,17 +35,9 @@ const FASTBOOT_INFO: &str = "META/fastboot-info.txt";
 const ANDROID_INFO: &str = "OTA/android-info.txt";
 pub(crate) const SYSTEM_BUILD_PROP: &str = "SYSTEM/build.prop";
 pub(crate) const BUILD_DATE: &str = "ro.build.date.utc";
-const PRODUCT_BUILD_PROP: &str = "PRODUCT/etc/build.prop";
 const RELEASE_NAME: &str = "ro.custom.version";
 const PRODUCT_DEVICE: &str = "ro.product.device";
 const PRODUCT_SOURCE_ORDER: &str = "ro.product.property_source_order";
-const PRODUCT_SOURCES: [(&str, &str); 5] = [
-    ("product", PRODUCT_BUILD_PROP),
-    ("odm", "ODM/etc/build.prop"),
-    ("vendor", "VENDOR/build.prop"),
-    ("system_ext", "SYSTEM_EXT/etc/build.prop"),
-    ("system", SYSTEM_BUILD_PROP),
-];
 const IMAGES: &str = "IMAGES";
 const RADIO: &str = "RADIO";
 const SUPER_EMPTY_IMAGE: &str = "super_empty.img";
@@ -69,8 +66,15 @@ impl TargetFiles {
             .then(|| SuperLayout::read(&text(DYNAMIC_PARTITIONS_INFO)?))
             .transpose()?;
         let properties = KeyValues::read(SYSTEM_BUILD_PROP, &text(SYSTEM_BUILD_PROP)?);
-        let product_properties = KeyValues::read(PRODUCT_BUILD_PROP, &text(PRODUCT_BUILD_PROP)?);
-        let at = |file: &'static str| move |fault| CommandError::BuildFile { file, fault };
+        let product_build_prop = PropertyPartition::Product.build_prop_in_target_files(&misc_info);
+        let product_text = read_text(&directory.join(&product_build_prop))?;
+        let product_properties = KeyValues::read(product_build_prop, &product_text);
+        let at = |file: &'static str| {
+            move |fault| CommandError::BuildFile {
+                file: PathBuf::from(file),
+                fault,
+            }
+        };
         let install = read_install_commands(&text(FASTBOOT_INFO)?).map_err(at(FASTBOOT_INFO))?;
         if super_layout.is_none() && install.contains(&InstallCommand::UpdateSuper) {
             return Err(at(FASTBOOT_INFO)(BuildFileFault::UpdateSuperWithoutSuper {
@@ -90,7 +94,7 @@ impl TargetFiles {
             ab_partitions,
             super_layout,
             build: BuildFacts {
-                device: read_product_device(directory, &properties)?,
+                device: read_product_device(directory, &misc_info, &properties)?,
                 fingerprint: properties.property("ro.build.fingerprint")?,
                 incremental: properties.property("ro.build.version.incremental")?,
                 sdk_level: properties.number("ro.build.version.sdk")?,
@@ -170,36 +174,36 @@ impl SuperLayout {
 
 fn read_product_device(
     directory: &Path,
+    misc_info: &KeyValues,
     system: &KeyValues,
 ) -> Result<PropertyValue, CommandError> {
     if system.has(PRODUCT_DEVICE) {
         return system.property(PRODUCT_DEVICE);
     }
-    let order: Vec<&str> = match system.values.get(PRODUCT_SOURCE_ORDER) {
-        Some(order) => order.split(',').collect(),
-        None => PRODUCT_SOURCES
-            .iter()
-            .map(|(partition, _)| *partition)
-            .collect(),
+    let order = match system.values.get(PRODUCT_SOURCE_ORDER) {
+        Some(order) => order
+            .split(',')
+            .map(|name| {
+                PropertyPartition::from_str(name).map_err(|UnknownPropertyPartition| {
+                    system.fault(BuildFileFault::UnknownValue {
+                        key: PRODUCT_SOURCE_ORDER.to_owned(),
+                        value: name.to_owned(),
+                    })
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        None => PropertyPartition::DEFAULT_SOURCE_ORDER.to_vec(),
     };
     for partition in order {
-        let (_, file) = PRODUCT_SOURCES
-            .iter()
-            .find(|(source, _)| *source == partition)
-            .ok_or_else(|| {
-                system.fault(BuildFileFault::UnknownValue {
-                    key: PRODUCT_SOURCE_ORDER.to_owned(),
-                    value: partition.to_owned(),
-                })
-            })?;
-        let path = directory.join(file);
+        let file = partition.build_prop_in_target_files(misc_info);
+        let path = directory.join(&file);
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(source) => return Err(CommandError::Read { path, source }),
         };
         let properties = KeyValues::read(file, &text);
-        let key = format!("ro.product.{partition}.device");
+        let key = format!("ro.product.{}.device", partition.name());
         if properties.has(&key) {
             return properties.property(&key);
         }
@@ -233,14 +237,14 @@ fn read_postinstall(
 
 #[derive(Debug)]
 struct KeyValues {
-    file: &'static str,
+    file: PathBuf,
     values: BTreeMap<String, String>,
 }
 
 impl KeyValues {
-    fn read(file: &'static str, text: &str) -> Self {
+    fn read(file: impl Into<PathBuf>, text: &str) -> Self {
         Self {
-            file,
+            file: file.into(),
             values: text
                 .lines()
                 .filter_map(|line| line.split_once('='))
@@ -255,7 +259,7 @@ impl KeyValues {
 
     fn fault(&self, fault: BuildFileFault) -> CommandError {
         CommandError::BuildFile {
-            file: self.file,
+            file: self.file.clone(),
             fault,
         }
     }

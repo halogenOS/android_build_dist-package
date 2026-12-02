@@ -28,7 +28,7 @@ pub(crate) fn repository_sbom_json(target: &TargetFiles) -> Result<String, Comma
     let created =
         Created::from_unix_seconds(target.build.timestamp.seconds()).map_err(|source| {
             CommandError::BuildFile {
-                file: SYSTEM_BUILD_PROP,
+                file: PathBuf::from(SYSTEM_BUILD_PROP),
                 fault: BuildFileFault::OutsideSbomYears {
                     key: BUILD_DATE,
                     source,

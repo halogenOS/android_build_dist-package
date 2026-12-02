@@ -155,7 +155,7 @@ pub(crate) enum CommandError {
         source: io::Error,
     },
     BuildFile {
-        file: &'static str,
+        file: PathBuf,
         fault: BuildFileFault,
     },
     UnfreeFiles {
@@ -279,7 +279,9 @@ impl fmt::Display for CommandError {
             Self::Write { path, source } => {
                 write!(f, "{} cannot be written: {source}", path.display())
             }
-            Self::BuildFile { file, fault } => write!(f, "in {file} of the build, {fault}"),
+            Self::BuildFile { file, fault } => {
+                write!(f, "in {} of the build, {fault}", file.display())
+            }
             Self::UnfreeFiles { path, source } => write!(f, "{}: {source}", path.display()),
             Self::StockFileSpans { path, source } => write!(f, "{}: {source}", path.display()),
             Self::SignedPackage { path, source } => write!(f, "{}: {source}", path.display()),
