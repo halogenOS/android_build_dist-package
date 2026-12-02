@@ -8,7 +8,6 @@ use std::io::{self, Read};
 use flate2::Crc;
 use flate2::read::DeflateDecoder;
 
-use crate::read::to_usize;
 use crate::{CentralEntry, DEFLATED, STORED};
 
 /// The bytes of a file in a zip archive, by the method with which the archive stores them.
@@ -90,7 +89,7 @@ impl<'a> CentralEntry<'a> {
             DEFLATED => {
                 let mut inflated = Vec::new();
                 let _inflated_len = DeflateDecoder::new(self.data)
-                    .take(u64::from(self.uncompressed_size) + 1)
+                    .take(self.uncompressed_size.saturating_add(1))
                     .read_to_end(&mut inflated)
                     .map_err(EntryContentsError::Inflate)?;
                 EntryContents::Deflated(inflated)
@@ -100,7 +99,7 @@ impl<'a> CentralEntry<'a> {
         let file = contents.as_bytes();
         let mut crc = Crc::new();
         crc.update(file);
-        if file.len() != to_usize(self.uncompressed_size) || crc.sum() != self.crc32 {
+        if usize::try_from(self.uncompressed_size) != Ok(file.len()) || crc.sum() != self.crc32 {
             return Err(EntryContentsError::Differs {
                 size: file.len(),
                 crc32: crc.sum(),

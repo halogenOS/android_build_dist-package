@@ -24,6 +24,11 @@ const JAR_MAGIC: [u8; 4] = [0xfe, 0xca, 0, 0];
 const ALIGNMENT_EXTRA: [u8; 6] = [0x35, 0xd9, 2, 0, 0, 0];
 const ZIP64_END_RECORD_REST: u64 = 44;
 
+// signapk writes the signed package with java.util.zip.ZipOutputStream, whose writeLOC, writeCEN and
+// writeEND decide which fields take ZIP64 records and which version they name, in
+// https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/zip/ZipOutputStream.java
+// checked 2026-12-02 against src.zip of prebuilts/jdk/jdk21.
+
 #[derive(Clone, Copy)]
 pub(crate) enum Method {
     Stored,
@@ -50,11 +55,25 @@ impl Entry {
         needs_zip64(self.size) || needs_zip64(self.stored_len())
     }
 
-    fn version_needed(&self) -> u16 {
+    fn method_version(&self) -> u16 {
         match self.method {
-            _ if self.sizes_need_zip64() || needs_zip64(self.offset) => VERSION_ZIP64,
             Method::Stored => VERSION_STORED,
             Method::Deflated { .. } => VERSION_DEFLATED,
+        }
+    }
+
+    fn local_version_needed(&self) -> u16 {
+        match self.method {
+            Method::Stored if self.sizes_need_zip64() => VERSION_ZIP64,
+            _ => self.method_version(),
+        }
+    }
+
+    fn central_version_needed(&self) -> u16 {
+        if self.sizes_need_zip64() || needs_zip64(self.offset) {
+            VERSION_ZIP64
+        } else {
+            self.method_version()
         }
     }
 
@@ -98,7 +117,7 @@ impl Entry {
         let extra = [zip64, self.signapk_extra()].concat();
         [
             &LOCAL_HEADER.to_le_bytes()[..],
-            &self.version_needed().to_le_bytes(),
+            &self.local_version_needed().to_le_bytes(),
             &self.common_fields(),
             &crc.to_le_bytes(),
             &sizes[0].to_le_bytes(),
@@ -136,15 +155,11 @@ impl Entry {
     }
 
     fn central_header(&self) -> Vec<u8> {
-        let mark = |value| {
-            if needs_zip64(value) {
-                ZIP64_MARK
-            } else {
-                narrow(value)
-            }
-        };
-        let (stored_len, size, offset) =
-            (mark(self.stored_len()), mark(self.size), mark(self.offset));
+        let (stored_len, size, offset) = (
+            narrow_or_mark(self.stored_len()),
+            narrow_or_mark(self.size),
+            narrow_or_mark(self.offset),
+        );
         let wide: Vec<u64> = [
             (size == ZIP64_MARK).then_some(self.size),
             (stored_len == ZIP64_MARK).then_some(self.stored_len()),
@@ -159,7 +174,7 @@ impl Entry {
             zip64_extra(&wide)
         };
         let extra = [zip64, self.signapk_extra()].concat();
-        let version_needed = self.version_needed();
+        let version_needed = self.central_version_needed();
         let (made_by, external_attributes) = match self.method {
             Method::Stored => (MADE_ON_UNIX | version_needed, STORED_EXTERNAL_ATTRIBUTES),
             Method::Deflated { .. } => (version_needed, 0),
@@ -207,7 +222,7 @@ pub(crate) fn central_directory(entries: &[Entry], offset: u64) -> Vec<u8> {
         [
             &ZIP64_END_RECORD.to_le_bytes()[..],
             &ZIP64_END_RECORD_REST.to_le_bytes(),
-            &(MADE_ON_UNIX | VERSION_ZIP64).to_le_bytes(),
+            &VERSION_ZIP64.to_le_bytes(),
             &VERSION_ZIP64.to_le_bytes(),
             &u32::from(ONLY_DISK_NUMBER).to_le_bytes(),
             &u32::from(ONLY_DISK_NUMBER).to_le_bytes(),
@@ -224,11 +239,6 @@ pub(crate) fn central_directory(entries: &[Entry], offset: u64) -> Vec<u8> {
     } else {
         Vec::new()
     };
-    let (directory_len, offset) = if is_zip64 {
-        (ZIP64_MARK, ZIP64_MARK)
-    } else {
-        (narrow(directory_len), narrow(offset))
-    };
     [
         directory.as_slice(),
         &zip64_records,
@@ -237,14 +247,22 @@ pub(crate) fn central_directory(entries: &[Entry], offset: u64) -> Vec<u8> {
         &ONLY_DISK_NUMBER.to_le_bytes(),
         &count.to_le_bytes(),
         &count.to_le_bytes(),
-        &directory_len.to_le_bytes(),
-        &offset.to_le_bytes(),
+        &narrow_or_mark(directory_len).to_le_bytes(),
+        &narrow_or_mark(offset).to_le_bytes(),
     ]
     .concat()
 }
 
 fn needs_zip64(value: u64) -> bool {
     value >= u64::from(ZIP64_MARK)
+}
+
+fn narrow_or_mark(value: u64) -> u32 {
+    if needs_zip64(value) {
+        ZIP64_MARK
+    } else {
+        narrow(value)
+    }
 }
 
 fn narrow(value: u64) -> u32 {
@@ -269,6 +287,9 @@ fn zip64_extra(values: &[u64]) -> Vec<u8> {
 fn name_len(name: &str) -> u16 {
     u16::try_from(name.len()).expect("the names of a package are short")
 }
+
+#[cfg(test)]
+mod tests;
 
 fn extra_len(extra: &[u8]) -> u16 {
     u16::try_from(extra.len()).expect("the extra fields of a package are at most 38 bytes")

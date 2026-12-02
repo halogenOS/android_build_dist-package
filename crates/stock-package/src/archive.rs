@@ -6,7 +6,7 @@ use std::rc::Rc;
 use byte_io::{ByteSource, SliceSource, to_len};
 use update_metadata::PAYLOAD_ENTRY;
 use zip_records::{
-    CentralDirectory, CentralHeader, EntryContents, LOCAL_HEADER_LEN, LONGEST_END_RECORD_LEN,
+    CentralDirectory, CentralHeader, EntryContents, LOCAL_HEADER_LEN, LONGEST_END_RECORDS_LEN,
     STORED, central_directory_start, local_data_offset, read_central_directory,
 };
 
@@ -44,9 +44,10 @@ impl PackageArchive {
                 .read_exactly(start, len - start)
                 .map_err(PackageArchiveError::Read)
         };
-        let tail_start = len.saturating_sub(to_len(LONGEST_END_RECORD_LEN));
+        let tail_start = len.saturating_sub(to_len(LONGEST_END_RECORDS_LEN));
         let tail = read_from(tail_start)?;
-        let directory_start = central_directory_start(&tail).map_err(PackageArchiveError::Zip)?;
+        let directory_start =
+            central_directory_start(&tail, tail_start).map_err(PackageArchiveError::Zip)?;
         let (end, end_start) = if directory_start < tail_start {
             (read_from(directory_start)?, directory_start)
         } else {
@@ -100,7 +101,7 @@ impl PackageArchive {
         };
         let data = self
             .entry_data(&header)?
-            .read_exactly(0, u64::from(header.compressed_size))
+            .read_exactly(0, header.compressed_size)
             .map_err(PackageArchiveError::Read)?;
         let contents =
             header
@@ -155,7 +156,7 @@ impl PackageArchive {
 
     /// The data of the entry of `header`, which follows its local header.
     fn entry_data(&self, header: &CentralHeader<'_>) -> Result<SliceSource, PackageArchiveError> {
-        let local_offset = u64::from(header.local_offset);
+        let local_offset = header.local_offset;
         let data_offset = match self.bytes_from(local_offset) {
             Some(local) => local_data_offset(local),
             None => local_data_offset(
@@ -169,7 +170,7 @@ impl PackageArchive {
         SliceSource::new(
             Rc::clone(&self.package),
             local_offset + to_len(data_offset),
-            u64::from(header.compressed_size),
+            header.compressed_size,
         )
         .map_err(PackageArchiveError::Read)
     }

@@ -283,7 +283,7 @@ fn written_signature(apk: &[u8], offset: u64) -> ApkSignature {
             directory
                 .entries
                 .iter()
-                .filter(|entry| u64::from(entry.local_offset) >= offset)
+                .filter(|entry| entry.local_offset >= offset)
                 .flat_map(|entry| entry.bytes)
                 .copied()
                 .collect(),

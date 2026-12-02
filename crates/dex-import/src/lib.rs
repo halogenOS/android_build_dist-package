@@ -70,8 +70,8 @@ fn write_local_record(out: &mut Vec<u8>, copied: &CopiedEntry<'_>) -> Result<(),
     put_u16(out, entry.modified_time);
     put_u16(out, entry.modified_date);
     put_u32(out, entry.crc32);
-    put_u32(out, entry.compressed_size);
-    put_u32(out, entry.uncompressed_size);
+    put_u32(out, fit_u32(entry.compressed_size)?);
+    put_u32(out, fit_u32(entry.uncompressed_size)?);
     put_u16(out, entry.name_len);
     put_u16(out, copied.extra_len(&extra)?);
     out.extend_from_slice(entry.name);
@@ -80,8 +80,8 @@ fn write_local_record(out: &mut Vec<u8>, copied: &CopiedEntry<'_>) -> Result<(),
     if entry.flags & DATA_DESCRIPTOR_FLAG != 0 {
         put_u32(out, DATA_DESCRIPTOR);
         put_u32(out, entry.crc32);
-        put_u32(out, entry.compressed_size);
-        put_u32(out, entry.uncompressed_size);
+        put_u32(out, fit_u32(entry.compressed_size)?);
+        put_u32(out, fit_u32(entry.uncompressed_size)?);
     }
     Ok(())
 }
@@ -101,8 +101,8 @@ fn write_central_header(
     put_u16(out, entry.modified_time);
     put_u16(out, entry.modified_date);
     put_u32(out, entry.crc32);
-    put_u32(out, entry.compressed_size);
-    put_u32(out, entry.uncompressed_size);
+    put_u32(out, fit_u32(entry.compressed_size)?);
+    put_u32(out, fit_u32(entry.uncompressed_size)?);
     put_u16(out, entry.name_len);
     put_u16(out, copied.extra_len(&copied.extra)?);
     put_u16(out, entry.comment_len);
@@ -117,14 +117,15 @@ fn write_central_header(
     Ok(())
 }
 
-fn is_directory(name: &[u8], uncompressed_size: u32) -> bool {
+fn is_directory(name: &[u8], uncompressed_size: u64) -> bool {
     uncompressed_size == 0 && matches!(name.last(), Some(b'/' | b'\\'))
 }
 
-fn fit_u32(offset: usize) -> Result<u32, DexImportError> {
-    u32::try_from(offset)
+fn fit_u32(value: impl TryInto<u32>) -> Result<u32, DexImportError> {
+    value
+        .try_into()
         .ok()
-        .filter(|&offset| offset != ZIP64_MARK)
+        .filter(|&value| value != ZIP64_MARK)
         .ok_or(DexImportError::Zip64)
 }
 

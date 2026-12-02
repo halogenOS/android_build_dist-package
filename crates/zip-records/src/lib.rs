@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The records of a zip archive, read and written byte for byte as the .ZIP File Format
-//! Specification 6.3.10 defines them, without ZIP64. The sections named in this crate are those of
+//! Specification 6.3.10 defines them. ZIP64 records are read, and not written. The sections named in this crate are those of
 //! <https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT>, checked 2026-11-28.
 
 #![forbid(unsafe_code)]
@@ -10,9 +10,12 @@
 mod contents;
 mod end_record;
 mod read;
+mod zip64;
 
 pub use crate::contents::{EntryContents, EntryContentsError};
 pub use crate::end_record::end_record;
+use crate::zip64::{ZIP64_END_LOCATOR_LEN, ZIP64_END_RECORD_LEN};
+
 pub use crate::read::{
     CentralDirectory, CentralEntry, CentralHeader, DirectoryEntry, ZipReadError,
     central_directory_start, local_data_offset, read_central_directory, read_directory_entries,
@@ -62,3 +65,7 @@ const MAX_COMMENT_LEN: usize = 0xffff;
 /// (sections 4.3.16 and 4.4.25 of the .ZIP File Format Specification 6.3.10,
 /// <https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT>, checked 2026-11-19).
 pub const LONGEST_END_RECORD_LEN: usize = END_RECORD_LEN + MAX_COMMENT_LEN;
+/// The longest stretch at the end of an archive that holds its end records: a ZIP64 end record
+/// without extensible data, its locator and the longest end record.
+pub const LONGEST_END_RECORDS_LEN: usize =
+    ZIP64_END_RECORD_LEN + ZIP64_END_LOCATOR_LEN + LONGEST_END_RECORD_LEN;

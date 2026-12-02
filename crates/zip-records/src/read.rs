@@ -3,13 +3,13 @@
 
 use std::fmt;
 
+use crate::zip64::{Zip64EndRecord, read_zip64_end_record, zip64_extra_values};
 use crate::{
     CENTRAL_HEADER, CENTRAL_HEADER_LEN, END_RECORD, END_RECORD_LEN, LOCAL_HEADER, LOCAL_HEADER_LEN,
     LONGEST_END_RECORD_LEN, ZIP64_MARK,
 };
 
 const CENTRAL_LENGTHS_AT: usize = 28;
-const CENTRAL_LOCAL_OFFSET_AT: usize = 42;
 
 /// An entry of a zip archive: the fields of its central header and its data.
 pub struct CentralEntry<'a> {
@@ -31,9 +31,9 @@ pub struct CentralEntry<'a> {
     /// The CRC-32 of the file.
     pub crc32: u32,
     /// The number of bytes of the data as stored.
-    pub compressed_size: u32,
+    pub compressed_size: u64,
     /// The number of bytes of the file.
-    pub uncompressed_size: u32,
+    pub uncompressed_size: u64,
     /// The bytes of the name of the file.
     pub name: &'a [u8],
     /// The length of the name declared by the header.
@@ -72,9 +72,9 @@ pub struct CentralHeader<'a> {
     /// The CRC-32 of the file.
     pub crc32: u32,
     /// The number of bytes of the data as stored.
-    pub compressed_size: u32,
+    pub compressed_size: u64,
     /// The number of bytes of the file.
-    pub uncompressed_size: u32,
+    pub uncompressed_size: u64,
     /// The bytes of the name of the file.
     pub name: &'a [u8],
     /// The length of the name declared by the header.
@@ -89,7 +89,7 @@ pub struct CentralHeader<'a> {
     /// a Unix tool wrote it.
     pub external_attributes: u32,
     /// The offset of the local header of the entry from the start of the archive.
-    pub local_offset: u32,
+    pub local_offset: u64,
 }
 
 impl<'a> CentralHeader<'a> {
@@ -132,8 +132,12 @@ pub enum ZipReadError {
     NoEndRecord,
     /// A header or the data of an entry lies past the end of the archive.
     Truncated,
-    /// The archive needs ZIP64 records, which this reader does not read.
-    Zip64,
+    /// The end record marks a value as lying in the ZIP64 end record, and no ZIP64 end record
+    /// and locator precede it.
+    NoZip64EndRecord,
+    /// A central header marks a value as lying in its ZIP64 extra field, and the field does not
+    /// contain it.
+    NoZip64Value,
 }
 
 impl fmt::Display for ZipReadError {
@@ -145,7 +149,14 @@ impl fmt::Display for ZipReadError {
             Self::Truncated => {
                 f.write_str("a header or the data of an entry lies past the end of the archive")
             }
-            Self::Zip64 => f.write_str("the archive has ZIP64 records"),
+            Self::NoZip64EndRecord => f.write_str(
+                "the end record of the central directory refers to a ZIP64 end record, which the \
+                 archive does not have",
+            ),
+            Self::NoZip64Value => f.write_str(
+                "a central header refers to a value in its ZIP64 extra field, which the field \
+                 does not contain",
+            ),
         }
     }
 }
@@ -157,7 +168,7 @@ pub struct DirectoryEntry<'a> {
     /// The bytes of the central header of the entry, with its name, extra field and comment.
     pub bytes: &'a [u8],
     /// The offset of the local header of the entry from the start of the archive.
-    pub local_offset: u32,
+    pub local_offset: u64,
 }
 
 impl<'a> DirectoryEntry<'a> {
@@ -166,7 +177,7 @@ impl<'a> DirectoryEntry<'a> {
     /// # Errors
     ///
     /// Fails when the entry does not start with the signature of a central header, is too short for
-    /// its fields, or needs ZIP64 records.
+    /// its fields, or marks a value that its ZIP64 extra field does not contain.
     pub fn header(&self) -> Result<CentralHeader<'a>, ZipReadError> {
         read_central_header(&mut Fields { rest: self.bytes })
     }
@@ -186,8 +197,8 @@ pub struct CentralDirectory<'a> {
 ///
 /// # Errors
 ///
-/// Fails when `jar` does not have an end record of a central directory, needs ZIP64 records, or is
-/// too short for the records that it declares.
+/// Fails when `jar` does not have an end record of a central directory, or is too short for the
+/// records that it declares.
 pub fn read_entries(jar: &[u8]) -> Result<Vec<CentralEntry<'_>>, ZipReadError> {
     read_central_directory(jar, 0)?
         .entries
@@ -200,8 +211,8 @@ pub fn read_entries(jar: &[u8]) -> Result<Vec<CentralEntry<'_>>, ZipReadError> {
 ///
 /// # Errors
 ///
-/// Fails when `tail` does not have an end record of a central directory, when the directory needs
-/// ZIP64 records or starts before `tail_start`, or when `tail` is too short for the records that it
+/// Fails when `tail` does not have an end record of a central directory, when the directory or its
+/// ZIP64 end record starts before `tail_start`, or when `tail` is too short for the records that it
 /// declares.
 pub fn read_central_directory(
     tail: &[u8],
@@ -211,7 +222,7 @@ pub fn read_central_directory(
         count,
         start,
         comment,
-    } = read_end_record(tail)?;
+    } = read_end_record(tail, tail_start)?;
     let start_in_tail = start
         .checked_sub(tail_start)
         .and_then(|at| usize::try_from(at).ok())
@@ -230,15 +241,15 @@ pub fn read_central_directory(
     })
 }
 
-/// The offset in the archive of the central directory of a zip whose last bytes are `tail`, which
-/// contains its end record.
+/// The offset in the archive of the central directory of a zip whose bytes from `tail_start` to its
+/// end are `tail`, which contains its end records.
 ///
 /// # Errors
 ///
-/// Fails when `tail` does not have an end record of a central directory, or when the directory
-/// needs ZIP64 records.
-pub fn central_directory_start(tail: &[u8]) -> Result<u64, ZipReadError> {
-    Ok(read_end_record(tail)?.start)
+/// Fails when `tail` does not have an end record of a central directory, or when the end record
+/// refers to a ZIP64 end record that `tail` does not contain.
+pub fn central_directory_start(tail: &[u8], tail_start: u64) -> Result<u64, ZipReadError> {
+    Ok(read_end_record(tail, tail_start)?.start)
 }
 
 /// The offset of the data of an entry from the start of its local header, read from `local`, the
@@ -265,20 +276,25 @@ struct EndRecord<'a> {
     comment: &'a [u8],
 }
 
-fn read_end_record(tail: &[u8]) -> Result<EndRecord<'_>, ZipReadError> {
+fn read_end_record(tail: &[u8], tail_start: u64) -> Result<EndRecord<'_>, ZipReadError> {
     let end = find_end_record(tail)?;
     let mut end_fields = Fields::at(tail, end + 10)?;
-    let count = usize::from(end_fields.u16()?);
+    let count = end_fields.u16()?;
     let _central_size = end_fields.u32()?;
     let start = end_fields.u32()?;
     let comment_len = usize::from(end_fields.u16()?);
     let comment = end_fields.take(comment_len)?;
-    if start == ZIP64_MARK || count == usize::from(u16::MAX) {
-        return Err(ZipReadError::Zip64);
-    }
+    let Zip64EndRecord { count, start } = if count == u16::MAX || start == ZIP64_MARK {
+        read_zip64_end_record(tail, tail_start, end)?
+    } else {
+        Zip64EndRecord {
+            count: u64::from(count),
+            start: u64::from(start),
+        }
+    };
     Ok(EndRecord {
-        count,
-        start: u64::from(start),
+        count: usize::try_from(count).map_err(|_| ZipReadError::Truncated)?,
+        start,
         comment,
     })
 }
@@ -299,8 +315,8 @@ fn read_directory_entry<'a>(fields: &mut Fields<'a>) -> Result<DirectoryEntry<'a
     let mut lengths = Fields::at(entry, CENTRAL_LENGTHS_AT)?;
     let variable_len =
         usize::from(lengths.u16()?) + usize::from(lengths.u16()?) + usize::from(lengths.u16()?);
-    let local_offset = Fields::at(entry, CENTRAL_LOCAL_OFFSET_AT)?.u32()?;
     let bytes = fields.take(CENTRAL_HEADER_LEN + variable_len)?;
+    let local_offset = read_central_header(&mut Fields { rest: bytes })?.local_offset;
     Ok(DirectoryEntry {
         bytes,
         local_offset,
@@ -324,9 +340,9 @@ fn read_central_entry<'a>(
     entry: &DirectoryEntry<'a>,
 ) -> Result<CentralEntry<'a>, ZipReadError> {
     let header = entry.header()?;
-    let local_offset = to_usize(header.local_offset);
+    let local_offset = fit_usize(header.local_offset)?;
     let data_start = local_offset + local_data_offset(Fields::at(jar, local_offset)?.rest)?;
-    let data = Fields::at(jar, data_start)?.take(to_usize(header.compressed_size))?;
+    let data = Fields::at(jar, data_start)?.take(fit_usize(header.compressed_size)?)?;
     Ok(header.entry(data))
 }
 
@@ -352,9 +368,16 @@ fn read_central_header<'a>(fields: &mut Fields<'a>) -> Result<CentralHeader<'a>,
     let name = fields.take(usize::from(name_len))?;
     let extra = fields.take(extra_len)?;
     let comment = fields.take(usize::from(comment_len))?;
-    if [compressed_size, uncompressed_size, local_offset].contains(&ZIP64_MARK) {
-        return Err(ZipReadError::Zip64);
-    }
+    let mut zip64_values = Fields {
+        rest: zip64_extra_values(extra),
+    };
+    let mut widen = |value: u32| match value {
+        ZIP64_MARK => zip64_values.u64().map_err(|_| ZipReadError::NoZip64Value),
+        value => Ok(u64::from(value)),
+    };
+    let uncompressed_size = widen(uncompressed_size)?;
+    let compressed_size = widen(compressed_size)?;
+    let local_offset = widen(local_offset)?;
     Ok(CentralHeader {
         creator_version,
         reader_version,
@@ -375,22 +398,22 @@ fn read_central_header<'a>(fields: &mut Fields<'a>) -> Result<CentralHeader<'a>,
     })
 }
 
-pub(crate) fn to_usize(value: u32) -> usize {
-    usize::try_from(value).expect("a 32-bit field fits the address space of the targets")
+fn fit_usize(value: u64) -> Result<usize, ZipReadError> {
+    usize::try_from(value).map_err(|_| ZipReadError::Truncated)
 }
 
-struct Fields<'a> {
-    rest: &'a [u8],
+pub(crate) struct Fields<'a> {
+    pub rest: &'a [u8],
 }
 
 impl<'a> Fields<'a> {
-    fn at(jar: &'a [u8], offset: usize) -> Result<Self, ZipReadError> {
+    pub(crate) fn at(jar: &'a [u8], offset: usize) -> Result<Self, ZipReadError> {
         jar.get(offset..)
             .map(|rest| Self { rest })
             .ok_or(ZipReadError::Truncated)
     }
 
-    fn take(&mut self, len: usize) -> Result<&'a [u8], ZipReadError> {
+    pub(crate) fn take(&mut self, len: usize) -> Result<&'a [u8], ZipReadError> {
         if len > self.rest.len() {
             return Err(ZipReadError::Truncated);
         }
@@ -399,13 +422,19 @@ impl<'a> Fields<'a> {
         Ok(taken)
     }
 
-    fn u16(&mut self) -> Result<u16, ZipReadError> {
+    pub(crate) fn u16(&mut self) -> Result<u16, ZipReadError> {
         let bytes = self.take(2)?;
         Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
     }
 
-    fn u32(&mut self) -> Result<u32, ZipReadError> {
+    pub(crate) fn u32(&mut self) -> Result<u32, ZipReadError> {
         let bytes = self.take(4)?;
         Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    pub(crate) fn u64(&mut self) -> Result<u64, ZipReadError> {
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(self.take(8)?);
+        Ok(u64::from_le_bytes(bytes))
     }
 }

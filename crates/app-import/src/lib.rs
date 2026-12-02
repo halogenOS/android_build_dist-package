@@ -95,15 +95,16 @@ fn write_stored(
     extra.extend_from_slice(&to_u16(2 + padding).to_le_bytes());
     extra.extend_from_slice(&to_u16(alignment).to_le_bytes());
     extra.resize(extra.len() + padding, 0);
+    let size = fit_u32(entry.uncompressed_size, entry)?;
     let header = LocalHeader {
         version: STORED_VERSION,
         flags: UTF8_FLAG,
         method: STORED,
         crc32: entry.crc32,
-        compressed_size: entry.uncompressed_size,
-        uncompressed_size: entry.uncompressed_size,
+        compressed_size: size,
+        uncompressed_size: size,
     };
-    let local_offset = local_offset(written, entry)?;
+    let local_offset = fit_u32(written.records.len(), entry)?;
     put_local_header(&mut written.records, &header, entry.name, &extra);
     written.records.extend_from_slice(data);
     put_directory_entry(
@@ -126,9 +127,8 @@ fn write_deflated(
     first_extra: &[u8],
 ) -> Result<(), AppImportError> {
     let deflated = deflate(data, Level::Nine);
-    let compressed_size = u32::try_from(deflated.len()).map_err(|_| AppImportError::Zip64 {
-        name: entry.display_name(),
-    })?;
+    let compressed_size = fit_u32(deflated.len(), entry)?;
+    let uncompressed_size = fit_u32(entry.uncompressed_size, entry)?;
     let header = LocalHeader {
         version: DEFLATED_VERSION,
         flags: UTF8_FLAG | DATA_DESCRIPTOR_FLAG,
@@ -137,21 +137,21 @@ fn write_deflated(
         compressed_size: 0,
         uncompressed_size: 0,
     };
-    let local_offset = local_offset(written, entry)?;
+    let local_offset = fit_u32(written.records.len(), entry)?;
     let records = &mut written.records;
     put_local_header(records, &header, entry.name, first_extra);
     records.extend_from_slice(&deflated);
     records.extend_from_slice(&DATA_DESCRIPTOR.to_le_bytes());
     records.extend_from_slice(&entry.crc32.to_le_bytes());
     records.extend_from_slice(&compressed_size.to_le_bytes());
-    records.extend_from_slice(&entry.uncompressed_size.to_le_bytes());
+    records.extend_from_slice(&uncompressed_size.to_le_bytes());
     put_directory_entry(
         &mut written.directory,
         &DirectoryFields {
             header: LocalHeader {
                 crc32: entry.crc32,
                 compressed_size,
-                uncompressed_size: entry.uncompressed_size,
+                uncompressed_size,
                 ..header
             },
             permissions: None,
@@ -229,13 +229,11 @@ fn unix_permissions(entry: &CentralEntry<'_>) -> Option<u16> {
     (entry.creator_version >> 8 == UNIX_HOST).then_some(u16::from_le_bytes([low, high]))
 }
 
-fn local_offset(
-    written: &SignedApkEntries,
-    entry: &CentralEntry<'_>,
-) -> Result<u32, AppImportError> {
-    u32::try_from(written.records.len())
+fn fit_u32(value: impl TryInto<u32>, entry: &CentralEntry<'_>) -> Result<u32, AppImportError> {
+    value
+        .try_into()
         .ok()
-        .filter(|&offset| offset != ZIP64_MARK)
+        .filter(|&value| value != ZIP64_MARK)
         .ok_or_else(|| AppImportError::Zip64 {
             name: entry.display_name(),
         })
