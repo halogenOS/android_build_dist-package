@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::iter;
 use std::rc::Rc;
 
 use byte_io::ByteSource;
@@ -35,11 +36,14 @@ pub(crate) fn find_places(
             .ok_or_else(|| ImageBuildError::NotRegularFile {
                 path: file.path.clone(),
             })?;
-        if stored.size != file.content.size() {
+        if let Some(content_size) = iter::once(file.content.size())
+            .chain(file.installed_len())
+            .find(|size| *size != stored.size)
+        {
             return Err(ImageBuildError::SizeDiffers {
                 path: file.path.clone(),
                 image_size: stored.size,
-                content_size: file.content.size(),
+                content_size,
             });
         }
         let queued =

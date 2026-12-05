@@ -3,21 +3,32 @@
 
 use std::rc::Rc;
 
-use byte_io::{Body, SourceBody};
+use byte_io::{Body, ByteSource, SourceBody};
 use release::{ChangeKind, Content, ImagePath};
 
 use crate::app_import::installed_apk;
-use crate::delta::edited_file;
+use crate::delta::{EditToApply, edited_file};
 use crate::dex_import::installed_jar;
 use crate::signed::signed_apk;
 use crate::stock::fixed_stock_file;
-use crate::{FileToFill, ImageBuildError};
+use crate::{FileBytes, FileToFill, ImageBuildError};
 
 pub(crate) fn unfree_content(file: &FileToFill<'_>) -> Result<Rc<dyn Body>, ImageBuildError> {
-    let ours = match &file.edit {
-        None => Rc::new(SourceBody::new(Rc::clone(&file.fetched))),
+    match &file.bytes {
+        FileBytes::Installed(installed) => Ok(Rc::new(SourceBody::new(Rc::clone(installed)))),
+        FileBytes::Made { fetched, edit } => made_file(file, fetched, edit.as_ref()),
+    }
+}
+
+fn made_file(
+    file: &FileToFill<'_>,
+    fetched: &Rc<dyn ByteSource>,
+    edit: Option<&EditToApply<'_>>,
+) -> Result<Rc<dyn Body>, ImageBuildError> {
+    let ours = match edit {
+        None => Rc::new(SourceBody::new(Rc::clone(fetched))),
         Some(edit) => {
-            edited_file(Rc::clone(&file.fetched), edit).map_err(|source| ImageBuildError::Edit {
+            edited_file(Rc::clone(fetched), edit).map_err(|source| ImageBuildError::Edit {
                 path: file.path.clone(),
                 source,
             })?

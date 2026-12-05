@@ -68,13 +68,13 @@ pub enum ImageBuildError {
         /// The path of the file in the image.
         path: ImagePath,
     },
-    /// The image gives a file another size than its content has.
+    /// The image gives a file another size than its content or its installed bytes have.
     SizeDiffers {
         /// The path of the file in the image.
         path: ImagePath,
         /// The size given to the file by the image.
         image_size: u64,
-        /// The size of the content of the file.
+        /// The size of the content of the file, or the length of its installed bytes.
         content_size: u64,
     },
     /// The physical clusters of a file do not follow the order in which mkfs.erofs writes them.

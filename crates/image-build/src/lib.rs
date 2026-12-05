@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The build of a partition image from its free bytes and the files fetched for it by a release,
-//! byte for byte as the build of the ROM made it.
+//! or the files as the image installs them, byte for byte as the build of the ROM made it.
 
 #![forbid(unsafe_code)]
 
@@ -40,12 +40,23 @@ pub use crate::masked::{MaskedImage, mask_unfree_data};
 pub use crate::signed::{SignatureCutError, SignatureError};
 pub use crate::stock::StockFixupError;
 
-/// A file of the image whose bytes the build fills in, with the bytes fetched for it and its edit.
+/// A file of the image whose bytes the build fills in: made from the bytes fetched for it, or
+/// installed as they are.
 pub struct FileToFill<'a> {
     path: &'a ImagePath,
     content: &'a Content,
-    fetched: Rc<dyn ByteSource>,
-    edit: Option<EditToApply<'a>>,
+    bytes: FileBytes<'a>,
+}
+
+/// Where the build takes the bytes of a file of the image from.
+enum FileBytes<'a> {
+    /// The file is made from `fetched` with `edit`, then the fixups and the change of its content.
+    Made {
+        fetched: Rc<dyn ByteSource>,
+        edit: Option<EditToApply<'a>>,
+    },
+    /// The file as it is installed in the image.
+    Installed(Rc<dyn ByteSource>),
 }
 
 impl<'a> FileToFill<'a> {
@@ -74,8 +85,7 @@ impl<'a> FileToFill<'a> {
         Ok(Self {
             path,
             content,
-            fetched,
-            edit,
+            bytes: FileBytes::Made { fetched, edit },
         })
     }
 
@@ -89,8 +99,34 @@ impl<'a> FileToFill<'a> {
         Self {
             path,
             content,
-            fetched: ours,
-            edit: None,
+            bytes: FileBytes::Made {
+                fetched: ours,
+                edit: None,
+            },
+        }
+    }
+
+    /// A file of the image whose bytes are `installed`, the file as the image stores it, with the
+    /// SHA-256 and the size of `content`. The build takes them as they are, without the edit, the
+    /// fixups or the change of `content`.
+    #[must_use]
+    pub fn installed(
+        path: &'a ImagePath,
+        content: &'a Content,
+        installed: Rc<dyn ByteSource>,
+    ) -> Self {
+        Self {
+            path,
+            content,
+            bytes: FileBytes::Installed(installed),
+        }
+    }
+
+    /// The length of the installed bytes of the file, where the build takes them as they are.
+    fn installed_len(&self) -> Option<u64> {
+        match &self.bytes {
+            FileBytes::Installed(installed) => Some(installed.len()),
+            FileBytes::Made { .. } => None,
         }
     }
 }
@@ -137,8 +173,10 @@ pub fn build_image_from(
     writer.finish()
 }
 
-/// Writes `image` from the byte at `start` on, as [`build_image_from`] does, from `files`: the files
-/// of [`BuiltImage::fetched_files`] opened, by their SHA-256.
+/// Writes `image` from the byte at `start` on, as [`build_image_from`] does, from `files`, the
+/// files stored by their SHA-256. An unfree file of `image` is its installed file where `files`
+/// holds a file under the SHA-256 of its content, and otherwise is made from the fetched file and
+/// the delta file of [`BuiltImage::fetched_files`].
 ///
 /// # Errors
 ///
@@ -159,8 +197,9 @@ pub fn build_stored_image(
     let files_to_fill = image
         .unfree_files
         .iter()
-        .map(|(path, content)| {
-            FileToFill::new(
+        .map(|(path, content)| match files.get(&content.sha256()) {
+            Some(installed) => Ok(FileToFill::installed(path, content, Rc::clone(installed))),
+            None => FileToFill::new(
                 path,
                 content,
                 stored_file(&content.fetched_file().sha256)?,
@@ -168,7 +207,7 @@ pub fn build_stored_image(
                     stored_file(sha256)
                         .map(|file| -> Rc<dyn Body> { Rc::new(SourceBody::new(file)) })
                 },
-            )
+            ),
         })
         .collect::<Result<Vec<_>, _>>()?;
     build_image_from(

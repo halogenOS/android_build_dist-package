@@ -3,19 +3,22 @@
 
 //! The build of images whose files are filled in from fetched, edited and signed files.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::str::FromStr;
 
 use apk_signature::split_signature;
 use apk_signature::testing::{Payload, Signing, find_bytes, noise, signed_apk};
 use app_import::signed_apk_entries;
-use byte_io::{Body, MemorySource, VecBody, to_len};
+use blob_fixups::{Fixup, TextRegexReplacement};
+use byte_io::{Body, ByteSource, MemorySource, VecBody, to_len};
 use dex_import::installed_dex_import_jar;
 use fs_read::testing::bytes::incompressible;
-use image_build::{FileToFill, ImageBuildError, build_image, mask_unfree_data};
+use image_build::{FileToFill, ImageBuildError, build_image, build_stored_image, mask_unfree_data};
 use release::{
-    ApkSignature, Base64Bytes, ChangeKind, Content, Delta, DeltaPiece, DeltaPieces, Edit,
-    ImagePath, PartitionName, RepositoryPath, Signature, SourceBlob, SourceIndex,
+    ApkSignature, Base64Bytes, BuiltImage, ChangeKind, Content, Delta, DeltaPiece, DeltaPieces,
+    Edit, ImagePath, PartitionName, RepositoryPath, Signature, SourceBlob, SourceChange,
+    SourceIndex, WrittenImage,
 };
 use sha256::Sha256Digest;
 use sparse_image::{raw_image, write_sparse_image};
@@ -25,6 +28,9 @@ const EROFS_IMAGE: &[u8] = include_bytes!("fixtures/erofs.simg");
 const EXT4_IMAGE: &[u8] = include_bytes!("fixtures/ext4.simg");
 const RANDOM_BIN_LEN: usize = 6000;
 const BUILD_KEY: &[u8] = b"the key that the build signs with";
+
+/// A file of the image by its path, with its content and the bytes fetched for it.
+type UnfreeFile = (ImagePath, Content, Vec<u8>);
 
 fn files() -> Vec<(&'static str, Vec<u8>)> {
     let phrase = b"the free bytes and the unfree files\n";
@@ -54,7 +60,7 @@ fn raw(sparse: &[u8]) -> Vec<u8> {
     bytes
 }
 
-fn contents(files: &[(&str, Vec<u8>)]) -> Vec<(ImagePath, Content, Vec<u8>)> {
+fn contents(files: &[(&str, Vec<u8>)]) -> Vec<UnfreeFile> {
     files
         .iter()
         .map(|(name, bytes)| {
@@ -73,10 +79,7 @@ fn contents(files: &[(&str, Vec<u8>)]) -> Vec<(ImagePath, Content, Vec<u8>)> {
         .collect()
 }
 
-fn to_fill<'a>(
-    contents: &'a [(ImagePath, Content, Vec<u8>)],
-    delta_files: &[Vec<u8>],
-) -> Vec<FileToFill<'a>> {
+fn to_fill<'a>(contents: &'a [UnfreeFile], delta_files: &[Vec<u8>]) -> Vec<FileToFill<'a>> {
     contents
         .iter()
         .map(|(path, content, bytes)| {
@@ -162,8 +165,9 @@ fn content_of_another_length_than_the_file_is_refused() {
     );
 }
 
-#[test]
-fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
+/// The files of the ext4 image other than big.txt, with short.txt made from a stock file and an
+/// inline edit, and lines.txt made from a fetched file and the delta file that is returned too.
+fn edited_contents() -> (Vec<UnfreeFile>, Vec<u8>) {
     let mut contents = contents(
         &files()
             .into_iter()
@@ -235,7 +239,12 @@ fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
         }),
     };
     *fetched = source;
+    (contents, delta_file)
+}
 
+#[test]
+fn edited_files_are_made_from_the_fetched_file_and_our_delta() {
+    let (contents, delta_file) = edited_contents();
     let image = raw(EXT4_IMAGE);
     let (_, built) = masked_and_filled(&image, &to_fill(&contents, &[delta_file]));
     assert!(built == image, "the built image has the bytes of the image");
@@ -326,20 +335,23 @@ fn assert_stock_change_builds_installed_file(case: StockChange) {
     assert!(built == image, "the built image has the installed file");
 }
 
+/// The unsigned APK of `data` that becomes the APK signed by the build with a signature cut.
+fn signature_cut(data: &[u8]) -> StockChange {
+    let installed = build_signed_apk(data);
+    let offset = split_signature(&installed).unwrap().offset;
+    StockChange {
+        stock: unsigned_apk(data),
+        change: ChangeKind::SignatureCut {
+            offset,
+            signature: written_signature(&installed, offset),
+        },
+        installed,
+    }
+}
+
 #[test]
 fn a_stock_apk_with_a_signature_cut_is_built_as_the_signed_apk() {
-    assert_stock_change_builds_installed_file(fitted_to_random_bin(|data| {
-        let installed = build_signed_apk(data);
-        let offset = split_signature(&installed).unwrap().offset;
-        StockChange {
-            stock: unsigned_apk(data),
-            change: ChangeKind::SignatureCut {
-                offset,
-                signature: written_signature(&installed, offset),
-            },
-            installed,
-        }
-    }));
+    assert_stock_change_builds_installed_file(fitted_to_random_bin(signature_cut));
 }
 
 #[test]
@@ -381,4 +393,245 @@ fn a_stock_apk_with_an_app_import_is_built_as_signapk_writes_it() {
             stock,
         }
     }));
+}
+
+fn built_image(image: &[u8], free_bytes: &[u8], contents: &[UnfreeFile]) -> BuiltImage {
+    BuiltImage {
+        size: to_len(image.len()),
+        sha256: Sha256Digest::of(image),
+        free_bytes: WrittenImage {
+            sha256: Sha256Digest::of(free_bytes),
+            size: to_len(free_bytes.len()),
+        },
+        unfree_files: contents
+            .iter()
+            .map(|(path, content, _)| (path.clone(), content.clone()))
+            .collect(),
+    }
+}
+
+fn stored_files<'a>(
+    files: impl IntoIterator<Item = &'a [u8]>,
+) -> BTreeMap<Sha256Digest, Rc<dyn ByteSource>> {
+    files
+        .into_iter()
+        .map(|bytes| -> (_, Rc<dyn ByteSource>) {
+            (
+                Sha256Digest::of(bytes),
+                Rc::new(MemorySource::new(bytes.to_vec())),
+            )
+        })
+        .collect()
+}
+
+fn built_stored_image(
+    image: &BuiltImage,
+    files: &BTreeMap<Sha256Digest, Rc<dyn ByteSource>>,
+) -> Vec<u8> {
+    let mut built = Vec::new();
+    let written = build_stored_image(0, image, files, &mut built, &mut |_written| {}).unwrap();
+    assert_eq!(written.sha256, Sha256Digest::of(&built));
+    built
+}
+
+/// The bytes that `image` stores for the file at `path` of `files()`.
+fn installed_bytes(path: &ImagePath) -> Vec<u8> {
+    files()
+        .into_iter()
+        .find(|(name, _)| *name == path.as_str())
+        .map(|(_, bytes)| bytes)
+        .expect("the image stores the file")
+}
+
+/// Builds `image` from the fetched files of `contents` and from the files as `installed` holds
+/// them, the installed files in the order of `contents`, and checks that each build gives the
+/// bytes of `image`.
+fn assert_installed_files_build_the_image(
+    image: &[u8],
+    contents: &[UnfreeFile],
+    installed: &[Vec<u8>],
+    delta_files: &[Vec<u8>],
+) {
+    let (free_bytes, from_fetched) = masked_and_filled(image, &to_fill(contents, delta_files));
+    assert!(from_fetched == image, "the image built from fetched files");
+
+    let installed_files: Vec<_> = contents
+        .iter()
+        .zip(installed)
+        .map(|((path, content, _), bytes)| {
+            FileToFill::installed(path, content, Rc::new(MemorySource::new(bytes.clone())))
+        })
+        .collect();
+    let mut from_installed = Vec::new();
+    let written = build_image(
+        Rc::new(MemorySource::new(free_bytes.clone())),
+        &installed_files,
+        &mut from_installed,
+        &mut |_written| {},
+    )
+    .unwrap();
+    assert_eq!(written.sha256, Sha256Digest::of(&from_installed));
+    assert!(
+        from_installed == from_fetched,
+        "the image built from installed files"
+    );
+
+    let built = built_image(image, &free_bytes, contents);
+    let stored = stored_files(
+        [free_bytes.as_slice()]
+            .into_iter()
+            .chain(installed.iter().map(Vec::as_slice)),
+    );
+    assert!(
+        built_stored_image(&built, &stored) == from_fetched,
+        "the image built from stored installed files"
+    );
+}
+
+#[test]
+fn edited_files_are_built_as_installed_files_into_the_same_image() {
+    let (contents, delta_file) = edited_contents();
+    let installed: Vec<_> = contents
+        .iter()
+        .map(|(path, ..)| installed_bytes(path))
+        .collect();
+    assert_installed_files_build_the_image(&raw(EXT4_IMAGE), &contents, &installed, &[delta_file]);
+}
+
+#[test]
+fn a_stock_file_with_fixups_is_built_as_its_installed_file_into_the_same_image() {
+    let path = ImagePath::from_str("short.txt").unwrap();
+    let installed = installed_bytes(&path);
+    let stock = b"a short file of the IMAGE\n".to_vec();
+    let content = Content::Stock {
+        source: SourceIndex(0),
+        partition: PartitionName::from_str("vendor").unwrap(),
+        path: ImagePath::from_str("etc/short.txt").unwrap(),
+        stock_sha256: Sha256Digest::of(&stock),
+        stock_size: to_len(stock.len()),
+        stock_span: None,
+        edit: None,
+        fixups: vec![Fixup::RegexReplace(
+            TextRegexReplacement::new("IMAGE", "image").unwrap(),
+        )],
+        change: None,
+        sha256: Sha256Digest::of(&installed),
+        size: to_len(installed.len()),
+    };
+    assert_installed_files_build_the_image(
+        &raw(EXT4_IMAGE),
+        &[(path, content, stock)],
+        &[installed],
+        &[],
+    );
+}
+
+/// An ext4 image with an APK at random.bin, changed by a signature cut from a fetched unsigned
+/// APK.
+struct ChangedApk {
+    image: Vec<u8>,
+    file: UnfreeFile,
+    installed: Vec<u8>,
+}
+
+fn changed_apk() -> ChangedApk {
+    let case = fitted_to_random_bin(signature_cut);
+    let content = Content::Changed {
+        blob: SourceBlob {
+            source: SourceIndex(0),
+            path: RepositoryPath::from_str("app/Changed.apk").unwrap(),
+            sha256: Sha256Digest::of(&case.stock),
+            size: to_len(case.stock.len()),
+        },
+        edit: None,
+        change: SourceChange {
+            kind: case.change,
+            size: to_len(case.installed.len()),
+        },
+        sha256: Sha256Digest::of(&case.installed),
+    };
+    ChangedApk {
+        image: ext4_image_with_random_bin(&case.installed),
+        file: (
+            ImagePath::from_str("random.bin").unwrap(),
+            content,
+            case.stock,
+        ),
+        installed: case.installed,
+    }
+}
+
+#[test]
+fn a_changed_apk_is_built_as_its_installed_file_into_the_same_image() {
+    let ChangedApk {
+        image,
+        file,
+        installed,
+    } = changed_apk();
+    assert_installed_files_build_the_image(&image, &[file], &[installed], &[]);
+}
+
+#[test]
+fn a_stored_image_takes_the_installed_file_and_else_the_fetched_file() {
+    let ChangedApk {
+        image,
+        file,
+        installed,
+    } = changed_apk();
+    let contents = [file];
+    let (free_bytes, from_fetched) = masked_and_filled(&image, &to_fill(&contents, &[]));
+    let built = built_image(&image, &free_bytes, &contents);
+    let fetched = &contents[0].2;
+
+    let fetched_only = stored_files([free_bytes.as_slice(), fetched]);
+    assert!(
+        built_stored_image(&built, &fetched_only) == from_fetched,
+        "the image built from the fetched file"
+    );
+
+    let mut over_unusable_fetched = stored_files([free_bytes.as_slice(), &installed]);
+    let replaced = over_unusable_fetched.insert(
+        Sha256Digest::of(fetched),
+        Rc::new(MemorySource::new(b"not the fetched file".to_vec())),
+    );
+    assert!(replaced.is_none(), "the store has no fetched file yet");
+    assert!(
+        built_stored_image(&built, &over_unusable_fetched) == from_fetched,
+        "the image built from the installed file, not from the fetched file"
+    );
+}
+
+#[test]
+fn an_installed_file_of_another_size_than_its_content_is_refused() {
+    let contents = contents(&[("short.txt", b"a short file of the image\n".to_vec())]);
+    let image = raw(EXT4_IMAGE);
+    let (free_bytes, _) = masked_and_filled(&image, &to_fill(&contents, &[]));
+    let (path, content, bytes) = &contents[0];
+    for (installed, size) in [
+        ([&bytes[..], b"!"].concat(), 27),
+        (bytes[..25].to_vec(), 25),
+    ] {
+        let refused = build_image(
+            Rc::new(MemorySource::new(free_bytes.clone())),
+            &[FileToFill::installed(
+                path,
+                content,
+                Rc::new(MemorySource::new(installed)),
+            )],
+            &mut Vec::new(),
+            &mut |_written| {},
+        )
+        .err();
+        assert!(
+            matches!(
+                refused,
+                Some(ImageBuildError::SizeDiffers {
+                    image_size: 26,
+                    content_size,
+                    ..
+                }) if content_size == size
+            ),
+            "{refused:?}"
+        );
+    }
 }
