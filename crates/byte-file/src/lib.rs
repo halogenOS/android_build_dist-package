@@ -18,7 +18,7 @@ pub use path_source::PathSource;
 pub use removal::{remove_folder_if_present, remove_if_present};
 
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -36,10 +36,19 @@ impl FileSource {
     ///
     /// # Errors
     ///
-    /// Fails when the file cannot be opened or its metadata cannot be read.
+    /// Fails when the file cannot be opened or its length cannot be measured.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let file = File::open(path)?;
-        let len = file.metadata()?.len();
+        Self::from_file(File::open(path)?)
+    }
+
+    /// Reads `file` at any offset. Its length is measured by seeking to its end, which gives the
+    /// length of a block device too, where the metadata gives 0.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `file` cannot seek to its end.
+    pub fn from_file(mut file: File) -> io::Result<Self> {
+        let len = file.seek(SeekFrom::End(0))?;
         Ok(Self { file, len })
     }
 }

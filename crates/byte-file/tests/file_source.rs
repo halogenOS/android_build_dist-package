@@ -2,8 +2,8 @@
 
 //! The reading of a file at any offset.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Seek, SeekFrom};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -36,6 +36,41 @@ fn reports_the_length_of_the_file() {
 fn an_empty_file_is_an_empty_source() {
     let source = FileSource::open(&fixture("empty", b"")).unwrap();
     assert!(source.is_empty());
+}
+
+#[test]
+fn an_opened_file_is_read_with_its_length() {
+    let file = File::open(fixture("from-file", DIGITS)).unwrap();
+    let source = FileSource::from_file(file).unwrap();
+    assert_eq!(source.len(), 10);
+    assert_eq!(read(&source, 0, 10).unwrap(), DIGITS);
+    assert_eq!(read(&source, 4, 3).unwrap(), b"456");
+    assert_eq!(source.read_up_to(7, 3).unwrap(), b"789");
+}
+
+#[test]
+fn an_opened_file_is_read_from_its_first_byte_wherever_its_position_is() {
+    let mut file = File::open(fixture("from-file-moved", DIGITS)).unwrap();
+    assert_eq!(file.seek(SeekFrom::Start(6)).unwrap(), 6);
+    let source = FileSource::from_file(file).unwrap();
+    assert_eq!(source.len(), 10);
+    assert_eq!(read(&source, 0, 3).unwrap(), b"012");
+    assert_eq!(read(&source, 8, 2).unwrap(), b"89");
+}
+
+#[test]
+fn an_opened_empty_file_is_an_empty_source() {
+    let file = File::open(fixture("from-file-empty", b"")).unwrap();
+    let source = FileSource::from_file(file).unwrap();
+    assert!(source.is_empty());
+    assert!(matches!(
+        read(&source, 0, 1),
+        Err(SourceError::PastEnd {
+            offset: 0,
+            len: 1,
+            size: 0
+        })
+    ));
 }
 
 #[test]
