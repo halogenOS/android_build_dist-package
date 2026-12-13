@@ -12,8 +12,8 @@ use crate::format_version::read_release_parts;
 use crate::{
     ChangeKind, ChunkOperation, Content, Delta, DeltaFault, Edit, FetchedFile, FormatVersion,
     GitRepository, ImagePath, Origin, OtherSlotUnwritable, Package, PartitionName, ReleaseError,
-    ReleaseName, Requirement, RequirementInOlderFormat, Source, SourceBlob, SourceChange,
-    SourceIndex, SourceUse, StockChange, UncompressedPayload,
+    ReleaseName, Requirement, RequirementInOlderFormat, SnapshotCompressionFault, Source,
+    SourceBlob, SourceChange, SourceIndex, SourceUse, StockChange, UncompressedPayload,
 };
 
 /// The parts of a release as its manifest lists them, before the checks of [`Release::new`].
@@ -317,6 +317,10 @@ impl Release {
     /// * the package lists an uncompressed payload in a format before 4, does not list one in
     ///   format 4 or later, or lists one whose sizes do not add up to its metadata, the bytes of
     ///   its images and its signatures;
+    /// * the super partition lists snapshot compression in a format before 5, lists an empty
+    ///   snapshot compression, lists a partition with an empty COW estimate, or lists a COW
+    ///   estimate for a partition not in any group of the super partition or not written by the
+    ///   payload of the package;
     /// * a stock file lists its span in a format before 3;
     /// * the total length of the release does not fit a `u64`.
     pub fn new(parts: ReleaseParts) -> Result<Self, ReleaseError> {
@@ -352,6 +356,7 @@ impl Release {
         check_sources(&parts)?;
         check_requirements(&parts)?;
         check_uncompressed_payload(&parts)?;
+        check_snapshot_compression(&parts)?;
         if total_length(&parts).is_none() {
             return Err(ReleaseError::TooLarge);
         }
@@ -539,6 +544,49 @@ fn check_payload_layout(
         images_size,
         size: payload.size,
     })
+}
+
+fn check_snapshot_compression(parts: &ReleaseParts) -> Result<(), ReleaseError> {
+    let Some(super_partition) = parts.package.facts.super_partition.as_ref() else {
+        return Ok(());
+    };
+    let Some(compression) = super_partition.compression.as_ref() else {
+        return Ok(());
+    };
+    if !parts.format.lists_snapshot_compression() {
+        return Err(ReleaseError::SnapshotCompressionInOlderFormat {
+            format: parts.format,
+        });
+    }
+    if compression.is_empty() {
+        return Err(ReleaseError::SnapshotCompression(
+            SnapshotCompressionFault::Empty,
+        ));
+    }
+    for (partition, estimate) in &compression.partitions {
+        if estimate.is_empty() {
+            return Err(ReleaseError::SnapshotCompression(
+                SnapshotCompressionFault::EmptyEstimate {
+                    partition: partition.clone(),
+                },
+            ));
+        }
+        if !super_partition.contains(partition) {
+            return Err(ReleaseError::SnapshotCompression(
+                SnapshotCompressionFault::NotInSuper {
+                    partition: partition.clone(),
+                },
+            ));
+        }
+        if !parts.package.partitions.contains_key(partition) {
+            return Err(ReleaseError::SnapshotCompression(
+                SnapshotCompressionFault::NotInPayload {
+                    partition: partition.clone(),
+                },
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The entries of `images` whose partition is written by the payload, by the payload partitions in

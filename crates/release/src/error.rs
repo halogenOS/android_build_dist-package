@@ -95,6 +95,13 @@ pub enum ReleaseError {
         /// The number of bytes of the payload.
         size: u64,
     },
+    /// The super partition lists snapshot compression in a format that does not list it.
+    SnapshotCompressionInOlderFormat {
+        /// The format of the document.
+        format: FormatVersion,
+    },
+    /// The snapshot compression of the super partition does not fit the release.
+    SnapshotCompression(SnapshotCompressionFault),
     /// The lengths of the release add up to 2^64 bytes or more.
     TooLarge,
 }
@@ -108,23 +115,7 @@ impl fmt::Display for ReleaseError {
                 "the document has format {found}, but this version reads formats 1 to {} only",
                 FormatVersion::LATEST.number()
             ),
-            Self::ImageSource {
-                partition,
-                fault: SourceFault::Missing { index, sources },
-            } => write!(
-                f,
-                "the image of {partition} is fetched from source {}, but the release lists {}",
-                index.0,
-                counted(*sources, "source", "sources")
-            ),
-            Self::ImageSource {
-                partition,
-                fault: SourceFault::WrongKind { index, needed },
-            } => write!(
-                f,
-                "the image of {partition} is fetched from source {}, which is not {needed}",
-                index.0
-            ),
+            Self::ImageSource { partition, fault } => write_image_source(f, partition, *fault),
             Self::Content {
                 partition,
                 path,
@@ -196,9 +187,64 @@ impl fmt::Display for ReleaseError {
                 *images_size,
                 *size,
             ),
+            Self::SnapshotCompressionInOlderFormat { format } => write!(
+                f,
+                "the super partition lists snapshot compression, but the document has format {}, \
+                 which does not list it",
+                format.number()
+            ),
+            Self::SnapshotCompression(fault) => fault.fmt(f),
             Self::TooLarge => {
                 f.write_str("the lengths of the release add up to 2^64 bytes or more")
             }
+        }
+    }
+}
+
+/// Why the snapshot compression of the super partition does not fit the release.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SnapshotCompressionFault {
+    /// The snapshot compression sets neither compression settings nor per-partition COW estimates.
+    Empty,
+    /// A partition entry sets neither the COW size nor the maximum operation count.
+    EmptyEstimate {
+        /// The partition.
+        partition: PartitionName,
+    },
+    /// A partition with a COW estimate is not in any group of the super partition.
+    NotInSuper {
+        /// The partition.
+        partition: PartitionName,
+    },
+    /// A partition with a COW estimate is not written by the payload of the package.
+    NotInPayload {
+        /// The partition.
+        partition: PartitionName,
+    },
+}
+
+impl fmt::Display for SnapshotCompressionFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str(
+                "the super partition lists snapshot compression with no settings and no partition \
+                 estimates",
+            ),
+            Self::EmptyEstimate { partition } => write!(
+                f,
+                "the snapshot compression lists {partition} with no COW size and no operation \
+                 count limit"
+            ),
+            Self::NotInSuper { partition } => write!(
+                f,
+                "the snapshot compression lists a COW estimate for {partition}, but no group of \
+                 the super partition has it"
+            ),
+            Self::NotInPayload { partition } => write!(
+                f,
+                "the snapshot compression lists a COW estimate for {partition}, but the payload \
+                 of the package does not write it"
+            ),
         }
     }
 }
@@ -253,6 +299,26 @@ impl fmt::Display for OtherSlotUnwritable {
                  does not write it"
             )
         }
+    }
+}
+
+fn write_image_source(
+    f: &mut fmt::Formatter<'_>,
+    partition: &PartitionName,
+    fault: SourceFault,
+) -> fmt::Result {
+    match fault {
+        SourceFault::Missing { index, sources } => write!(
+            f,
+            "the image of {partition} is fetched from source {}, but the release lists {}",
+            index.0,
+            counted(sources, "source", "sources")
+        ),
+        SourceFault::WrongKind { index, needed } => write!(
+            f,
+            "the image of {partition} is fetched from source {}, which is not {needed}",
+            index.0
+        ),
     }
 }
 
@@ -360,6 +426,8 @@ impl Error for ReleaseError {
             | Self::UncompressedPayloadMissing { .. }
             | Self::UncompressedPayloadInOlderFormat { .. }
             | Self::UncompressedPayloadLayout { .. }
+            | Self::SnapshotCompressionInOlderFormat { .. }
+            | Self::SnapshotCompression(_)
             | Self::TooLarge => None,
         }
     }

@@ -22,11 +22,14 @@ pub enum FormatVersion {
     V3,
     /// Lists limited requirements and the uncompressed payload of the package.
     V4,
+    /// Lists Virtual A/B Compression settings and per-partition COW estimates of the super
+    /// partition.
+    V5,
 }
 
 impl FormatVersion {
     /// The format written by this version.
-    pub const LATEST: Self = Self::V4;
+    pub const LATEST: Self = Self::V5;
 
     /// The number of the format in a manifest.
     #[must_use]
@@ -36,6 +39,7 @@ impl FormatVersion {
             Self::V2 => 2,
             Self::V3 => 3,
             Self::V4 => 4,
+            Self::V5 => 5,
         }
     }
 
@@ -45,7 +49,7 @@ impl FormatVersion {
     pub fn lists_limited_requirements(self) -> bool {
         match self {
             Self::V1 | Self::V2 | Self::V3 => false,
-            Self::V4 => true,
+            Self::V4 | Self::V5 => true,
         }
     }
 
@@ -54,7 +58,7 @@ impl FormatVersion {
     pub fn lists_uncompressed_payload(self) -> bool {
         match self {
             Self::V1 | Self::V2 | Self::V3 => false,
-            Self::V4 => true,
+            Self::V4 | Self::V5 => true,
         }
     }
 
@@ -63,7 +67,17 @@ impl FormatVersion {
     pub fn lists_stock_spans(self) -> bool {
         match self {
             Self::V1 | Self::V2 => false,
-            Self::V3 | Self::V4 => true,
+            Self::V3 | Self::V4 | Self::V5 => true,
+        }
+    }
+
+    /// Whether the super partition of a release may list its Virtual A/B Compression settings and
+    /// per-partition COW estimates.
+    #[must_use]
+    pub fn lists_snapshot_compression(self) -> bool {
+        match self {
+            Self::V1 | Self::V2 | Self::V3 | Self::V4 => false,
+            Self::V5 => true,
         }
     }
 }
@@ -72,7 +86,7 @@ impl TryFrom<u32> for FormatVersion {
     type Error = ReleaseError;
 
     fn try_from(number: u32) -> Result<Self, Self::Error> {
-        [Self::V1, Self::V2, Self::V3, Self::V4]
+        [Self::V1, Self::V2, Self::V3, Self::V4, Self::V5]
             .into_iter()
             .find(|version| version.number() == number)
             .ok_or(ReleaseError::UnsupportedFormat { found: number })
@@ -95,7 +109,9 @@ pub(crate) fn read_release_parts(text: &str) -> Result<ReleaseParts, ReleaseErro
     let probe: FormatProbe = serde_json::from_str(text).map_err(ReleaseError::Json)?;
     match FormatVersion::try_from(probe.format)? {
         FormatVersion::V1 => serde_json::from_str::<ReleasePartsV1>(text).map(ReleaseParts::from),
-        FormatVersion::V2 | FormatVersion::V3 | FormatVersion::V4 => serde_json::from_str(text),
+        FormatVersion::V2 | FormatVersion::V3 | FormatVersion::V4 | FormatVersion::V5 => {
+            serde_json::from_str(text)
+        }
     }
     .map_err(ReleaseError::Json)
 }

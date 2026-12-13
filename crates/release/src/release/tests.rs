@@ -469,8 +469,8 @@ fn non_vabc_super_partition_keeps_legacy_json_shape() {
 }
 
 #[test]
-fn vabc_super_partition_roundtrips_json_for_v2_v3_and_disabled() {
-    let v2 = SuperPartition {
+fn vabc_super_partition_roundtrips_json_for_cow_v2_cow_v3_and_disabled() {
+    let cow_v2 = SuperPartition {
         groups: vec![SuperGroup {
             name: SuperGroupName::from_str("qti_dynamic_partitions").unwrap(),
             size: 7_512_998_464,
@@ -493,7 +493,7 @@ fn vabc_super_partition_roundtrips_json_for_v2_v3_and_disabled() {
             )]),
         }),
     };
-    let v2_json = json!({
+    let cow_v2_json = json!({
         "groups": [{"name": "qti_dynamic_partitions", "size": 7_512_998_464_u64, "partitions": ["vendor"]}],
         "snapshots": true,
         "compression": {
@@ -507,10 +507,13 @@ fn vabc_super_partition_roundtrips_json_for_v2_v3_and_disabled() {
             },
         },
     });
-    assert_eq!(serde_json::to_value(&v2).unwrap(), v2_json);
-    assert_eq!(serde_json::from_value::<SuperPartition>(v2_json).unwrap(), v2);
+    assert_eq!(serde_json::to_value(&cow_v2).unwrap(), cow_v2_json);
+    assert_eq!(
+        serde_json::from_value::<SuperPartition>(cow_v2_json).unwrap(),
+        cow_v2
+    );
 
-    let v3 = SuperPartition {
+    let cow_v3 = SuperPartition {
         compression: Some(SnapshotCompression {
             enabled: Some(true),
             compression_param: Some("zstd,3".to_owned()),
@@ -529,11 +532,11 @@ fn vabc_super_partition_roundtrips_json_for_v2_v3_and_disabled() {
                 },
             )]),
         }),
-        ..v2.clone()
+        ..cow_v2.clone()
     };
-    let v3_roundtrip: SuperPartition =
-        serde_json::from_str(&serde_json::to_string(&v3).unwrap()).unwrap();
-    assert_eq!(v3_roundtrip, v3);
+    let cow_v3_roundtrip: SuperPartition =
+        serde_json::from_str(&serde_json::to_string(&cow_v3).unwrap()).unwrap();
+    assert_eq!(cow_v3_roundtrip, cow_v3);
 
     let disabled = SuperPartition {
         compression: Some(SnapshotCompression {
@@ -541,7 +544,7 @@ fn vabc_super_partition_roundtrips_json_for_v2_v3_and_disabled() {
             compression_param: Some(String::new()),
             ..SnapshotCompression::default()
         }),
-        ..v2
+        ..cow_v2
     };
     let disabled_json = serde_json::to_value(&disabled).unwrap();
     assert_eq!(
@@ -551,5 +554,185 @@ fn vabc_super_partition_roundtrips_json_for_v2_v3_and_disabled() {
     assert_eq!(
         serde_json::from_value::<SuperPartition>(disabled_json).unwrap(),
         disabled
+    );
+}
+
+fn release_json_with_compression(
+    format: u32,
+    compression: Option<serde_json::Value>,
+) -> serde_json::Value {
+    let mut super_partition = json!({
+        "groups": [{"name": "main", "size": 8192, "partitions": ["vendor", "system"]}],
+        "snapshots": true,
+    });
+    if let Some(compression) = compression {
+        super_partition["compression"] = compression;
+    }
+    let signatures_len = 3_u64;
+    let metadata_size = 100_u64;
+    let metadata_file_size = metadata_size + signatures_len;
+    let images_size = 4096_u64 + 4096_u64;
+    json!({
+        "format": format,
+        "device": "device",
+        "build": "build",
+        "requirements": [],
+        "sources": [],
+        "images": {
+            "vendor": {"kind": "shipped", "sha256": digest(), "size": 4096},
+            "boot": {"kind": "shipped", "sha256": digest(), "size": 4096},
+        },
+        "install": [],
+        "package": {
+            "facts": {
+                "build": {
+                    "device": "device",
+                    "fingerprint": "maker/device/device:17/CP2A/1:user/release-keys",
+                    "incremental": "1",
+                    "sdk_level": 37,
+                    "security_patch_level": "2026-11-01",
+                    "timestamp": 0,
+                },
+                "super_partition": super_partition,
+                "ota_certificate": CERTIFICATE,
+            },
+            "partitions": {
+                "vendor": [],
+                "boot": [],
+            },
+            "payload_crc32": 0,
+            "signatures": {"metadata": "AQID", "payload": "AQID", "whole_file": "AQID"},
+            "sha256": digest(),
+            "size": 1,
+            "uncompressed_payload": {
+                "metadata_file": {"sha256": digest(), "size": metadata_file_size},
+                "metadata_size": metadata_size,
+                "signatures": "AQID",
+                "sha256": digest(),
+                "size": metadata_file_size + images_size + signatures_len,
+            },
+        },
+    })
+}
+
+#[test]
+fn format_5_accepts_release_with_and_without_snapshot_compression() {
+    let without = release_json_with_compression(5, None).to_string();
+    let release = Release::from_json(&without).unwrap();
+    assert_eq!(release.parts().format, FormatVersion::V5);
+
+    let with = release_json_with_compression(
+        5,
+        Some(json!({
+            "enabled": true,
+            "compression_param": "gz",
+            "cow_version": 2,
+            "compression_factor": 4096,
+            "partitions": {
+                "vendor": {"cow_size": 1024},
+            },
+        })),
+    )
+    .to_string();
+    let release = Release::from_json(&with).unwrap();
+    let reparsed = Release::from_json(&release.to_json().unwrap()).unwrap();
+    assert_eq!(reparsed, release);
+}
+
+#[test]
+fn snapshot_compression_in_format_before_5_is_refused() {
+    let text = release_json_with_compression(4, Some(json!({"enabled": true}))).to_string();
+    let refused = Release::from_json(&text).err();
+    assert!(
+        matches!(
+            refused,
+            Some(ReleaseError::SnapshotCompressionInOlderFormat {
+                format: FormatVersion::V4,
+            })
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn empty_snapshot_compression_is_refused() {
+    let text = release_json_with_compression(5, Some(json!({}))).to_string();
+    let refused = Release::from_json(&text).err();
+    assert!(
+        matches!(
+            refused,
+            Some(ReleaseError::SnapshotCompression(
+                SnapshotCompressionFault::Empty
+            ))
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn snapshot_compression_with_empty_partition_estimate_is_refused() {
+    let text = release_json_with_compression(
+        5,
+        Some(json!({
+            "enabled": true,
+            "partitions": {"vendor": {}},
+        })),
+    )
+    .to_string();
+    let refused = Release::from_json(&text).err();
+    assert!(
+        matches!(
+            &refused,
+            Some(ReleaseError::SnapshotCompression(
+                SnapshotCompressionFault::EmptyEstimate { partition }
+            )) if *partition == vendor()
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn snapshot_compression_for_partition_outside_super_is_refused() {
+    let boot = PartitionName::from_str("boot").unwrap();
+    let text = release_json_with_compression(
+        5,
+        Some(json!({
+            "enabled": true,
+            "partitions": {"boot": {"cow_size": 1024}},
+        })),
+    )
+    .to_string();
+    let refused = Release::from_json(&text).err();
+    assert!(
+        matches!(
+            &refused,
+            Some(ReleaseError::SnapshotCompression(
+                SnapshotCompressionFault::NotInSuper { partition }
+            )) if *partition == boot
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn snapshot_compression_for_partition_outside_payload_is_refused() {
+    let system = PartitionName::from_str("system").unwrap();
+    let text = release_json_with_compression(
+        5,
+        Some(json!({
+            "enabled": true,
+            "partitions": {"system": {"cow_size": 1024}},
+        })),
+    )
+    .to_string();
+    let refused = Release::from_json(&text).err();
+    assert!(
+        matches!(
+            &refused,
+            Some(ReleaseError::SnapshotCompression(
+                SnapshotCompressionFault::NotInPayload { partition }
+            )) if *partition == system
+        ),
+        "{refused:?}"
     );
 }

@@ -12,7 +12,7 @@ use image_build::{FileToFill, ImageBuildError, build_image, mask_unfree_data};
 use ota_package::{PayloadImage, PayloadImageSource};
 use release::{
     BuiltImage, FormatVersion, Image, Package, PackageFacts, PartitionName, Release, ReleaseFile,
-    ReleaseParts, SourceBlob, Step, SuperPartition, WrittenImage,
+    ReleaseParts, SnapshotCompression, SourceBlob, Step, SuperPartition, WrittenImage,
 };
 use sha256::Sha256Digest;
 
@@ -25,8 +25,8 @@ use crate::files::open_file;
 use crate::image_contents::{ImageContents, check_ours_free, describe_image};
 use crate::raw_image::RawImage;
 use crate::repository_sbom::repository_sbom_json;
-use crate::signed_package::SignedPackage;
-use crate::target_files::TargetFiles;
+use crate::signed_package::{SignedPackage, SignedPackageError};
+use crate::target_files::{SuperLayout, TargetFiles};
 use crate::uncompressed_payload::SignedUncompressedPayload;
 use crate::unfree_files::{UnfreeFiles, UnfreeFilesError, UnfreeImage, UnfreeImageOrigin};
 
@@ -34,6 +34,11 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
     let target = TargetFiles::read(&args.target_files)?;
     let sbom = repository_sbom_json(&target)?;
     let signed_package = SignedPackage::read(&args.ota_package)?;
+    let super_partition = super_partition(
+        target.super_layout.as_ref(),
+        signed_package.snapshot_compression.as_ref(),
+        &args.ota_package,
+    )?;
     let uncompressed_payload = SignedUncompressedPayload::read(&args.uncompressed_ota_package)?;
     let mut unfree = UnfreeFiles::read(&args.unfree_files)?;
     if let Some(spans) = &args.stock_file_spans {
@@ -64,16 +69,8 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
         &mut unfree,
         &args.unfree_files,
     )?;
-    let install = install_steps(&target, super_empty.as_ref());
+    let install = install_steps(&target, super_partition.as_ref(), super_empty.as_ref());
 
-    let super_partition =
-        target
-            .super_partition()
-            .cloned()
-            .map(|super_partition| SuperPartition {
-                compression: signed_package.snapshot_compression.clone(),
-                ..super_partition
-            });
     let facts = PackageFacts {
         build: target.build.clone(),
         super_partition,
@@ -289,14 +286,19 @@ fn write_super_empty(
     }))
 }
 
-fn install_steps(target: &TargetFiles, super_empty: Option<&SuperEmpty>) -> Vec<Step> {
+fn install_steps(
+    target: &TargetFiles,
+    super_partition: Option<&SuperPartition>,
+    super_empty: Option<&SuperEmpty>,
+) -> Vec<Step> {
     target
         .install
         .iter()
         .map(|command| match command {
             InstallCommand::Flash { partition, slot } => Step::Flash {
                 partition: partition.clone(),
-                logical: target.is_logical(partition),
+                logical: super_partition
+                    .is_some_and(|super_partition| super_partition.contains(partition)),
                 slot: slot.clone(),
             },
             InstallCommand::RebootFastboot => Step::RebootFastboot,
@@ -318,13 +320,28 @@ fn install_steps(target: &TargetFiles, super_empty: Option<&SuperEmpty>) -> Vec<
         .collect()
 }
 
+fn super_partition(
+    layout: Option<&SuperLayout>,
+    compression: Option<&SnapshotCompression>,
+    ota_package: &Path,
+) -> Result<Option<SuperPartition>, CommandError> {
+    match (layout, compression) {
+        (Some(layout), compression) => Ok(Some(SuperPartition {
+            groups: layout.groups.clone(),
+            snapshots: layout.snapshots,
+            compression: compression.cloned(),
+        })),
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err(CommandError::SignedPackage {
+            path: ota_package.to_owned(),
+            source: SignedPackageError::SnapshotCompressionWithoutSuper,
+        }),
+    }
+}
+
 fn check_super_groups(target: &TargetFiles, release: &Release) -> Result<(), CommandError> {
     let images = &release.parts().images;
-    for group in target
-        .super_partition()
-        .into_iter()
-        .flat_map(|super_partition| &super_partition.groups)
-    {
+    for group in target.super_layout.iter().flat_map(|layout| &layout.groups) {
         let needed: u64 = group
             .partitions
             .iter()
@@ -474,5 +491,81 @@ impl DistImage<'_> {
             partition: self.partition.clone(),
             source,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::str::FromStr;
+
+    use failure_text::REPORT_DEFECT;
+    use release::{PartitionName, SnapshotCompression, SuperGroup, SuperGroupName, SuperPartition};
+
+    use super::super_partition;
+    use crate::error::CommandError;
+    use crate::signed_package::SignedPackageError;
+    use crate::target_files::SuperLayout;
+
+    fn sample_layout() -> SuperLayout {
+        SuperLayout {
+            metadata_device: PartitionName::from_str("super").unwrap(),
+            groups: vec![SuperGroup {
+                name: SuperGroupName::from_str("main").unwrap(),
+                size: 8192,
+                partitions: vec![PartitionName::from_str("system").unwrap()],
+            }],
+            snapshots: true,
+        }
+    }
+
+    fn sample_compression() -> SnapshotCompression {
+        SnapshotCompression {
+            enabled: Some(true),
+            compression_param: Some("gz".to_owned()),
+            ..SnapshotCompression::default()
+        }
+    }
+
+    #[test]
+    fn combines_super_layout_with_optional_snapshot_compression() {
+        let layout = sample_layout();
+        let compression = sample_compression();
+        let ota_path = Path::new("ota.zip");
+
+        assert_eq!(super_partition(None, None, ota_path).unwrap(), None);
+        assert_eq!(
+            super_partition(Some(&layout), None, ota_path).unwrap(),
+            Some(SuperPartition {
+                groups: layout.groups.clone(),
+                snapshots: layout.snapshots,
+                compression: None,
+            })
+        );
+        assert_eq!(
+            super_partition(Some(&layout), Some(&compression), ota_path).unwrap(),
+            Some(SuperPartition {
+                groups: layout.groups.clone(),
+                snapshots: layout.snapshots,
+                compression: Some(compression),
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_snapshot_compression_when_target_files_has_no_super_layout() {
+        let compression = sample_compression();
+        let ota_path = Path::new("mismatched-ota.zip");
+        let error = super_partition(None, Some(&compression), ota_path).unwrap_err();
+
+        assert!(matches!(
+            &error,
+            CommandError::SignedPackage {
+                path,
+                source: SignedPackageError::SnapshotCompressionWithoutSuper,
+            } if path == ota_path
+        ));
+        assert_ne!(error.next_step(), REPORT_DEFECT);
+        assert!(error.next_step().contains("--ota-package"));
     }
 }

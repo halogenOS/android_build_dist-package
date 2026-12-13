@@ -156,6 +156,7 @@ impl SignedPackage {
 pub(crate) enum SignedPackageError {
     Read(OtaPackageReadError),
     Metadata(PartitionStateError),
+    SnapshotCompressionWithoutSuper,
     Entries {
         written: Vec<String>,
         signed: Vec<String>,
@@ -172,7 +173,7 @@ impl From<OtaPackageReadError> for SignedPackageError {
 impl SignedPackageError {
     pub(crate) fn next_step(&self) -> &'static str {
         match self {
-            Self::Read(_) | Self::Metadata(_) => {
+            Self::Read(_) | Self::Metadata(_) | Self::SnapshotCompressionWithoutSuper => {
                 "Give --ota-package the OTA package signed by the signing run that wrote the \
                  target-files directory, then run the command again."
             }
@@ -186,6 +187,10 @@ impl fmt::Display for SignedPackageError {
         match self {
             Self::Read(source) => source.fmt(f),
             Self::Metadata(source) => write!(f, "{METADATA_PROTO_ENTRY}: {source}"),
+            Self::SnapshotCompressionWithoutSuper => f.write_str(
+                "its payload lists snapshot compression, but the target-files directory has no \
+                 super partition",
+            ),
             Self::Entries { written, signed } => write!(
                 f,
                 "the facts of the release give the zip entries {}, and the signed package has {}, \
@@ -204,7 +209,7 @@ impl Error for SignedPackageError {
             Self::Read(source) => Some(source),
             Self::Metadata(source) => Some(source),
             Self::Rewrite(failure) => failure.source(),
-            Self::Entries { .. } => None,
+            Self::SnapshotCompressionWithoutSuper | Self::Entries { .. } => None,
         }
     }
 }

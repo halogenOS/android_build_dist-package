@@ -271,7 +271,7 @@ pub struct SuperPartition {
     /// Whether `update_engine` writes the dynamic partitions as snapshots.
     pub snapshots: bool,
     /// The Virtual A/B Compression parameters and per-partition COW estimates of the payload, none
-    /// when the payload sets none of them.
+    /// when the payload sets none of them, listed from format 5 on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compression: Option<SnapshotCompression>,
 }

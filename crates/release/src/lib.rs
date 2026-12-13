@@ -33,7 +33,9 @@ pub use content::{
     SourceChange, SourceIndex, StockChange,
 };
 pub use delta::{Delta, Edit};
-pub use error::{OtherSlotUnwritable, ReleaseError, RequirementInOlderFormat};
+pub use error::{
+    OtherSlotUnwritable, ReleaseError, RequirementInOlderFormat, SnapshotCompressionFault,
+};
 pub use format_version::FormatVersion;
 pub use git_commit::GitCommit;
 pub use layout::ReleaseFile;

@@ -9,7 +9,7 @@ use std::str::FromStr;
 
 use release::{
     BuildFacts, InvalidText, PartitionName, Postinstall, PropertyValue, ReleaseName, Requirement,
-    SuperGroup, SuperGroupName, SuperPartition,
+    SuperGroup, SuperGroupName,
 };
 
 use self::property_partition::{PropertyPartition, UnknownPropertyPartition};
@@ -127,23 +127,13 @@ impl TargetFiles {
             && self.misc_info.has("fs_type");
         generic || self.misc_info.has(&format!("{partition}_fs_type"))
     }
-
-    pub(crate) fn super_partition(&self) -> Option<&SuperPartition> {
-        self.super_layout
-            .as_ref()
-            .map(|layout| &layout.super_partition)
-    }
-
-    pub(crate) fn is_logical(&self, partition: &PartitionName) -> bool {
-        self.super_partition()
-            .is_some_and(|super_partition| super_partition.contains(partition))
-    }
 }
 
 #[derive(Debug)]
 pub(crate) struct SuperLayout {
     pub metadata_device: PartitionName,
-    pub super_partition: SuperPartition,
+    pub groups: Vec<SuperGroup>,
+    pub snapshots: bool,
 }
 
 impl SuperLayout {
@@ -164,11 +154,8 @@ impl SuperLayout {
         Ok(Self {
             metadata_device: PartitionName::from_str(dynamic.value(SUPER_METADATA_DEVICE)?)
                 .map_err(|source| dynamic.fault(BuildFileFault::InvalidText(source)))?,
-            super_partition: SuperPartition {
-                groups,
-                snapshots: dynamic.flag(VIRTUAL_AB),
-                compression: None,
-            },
+            groups,
+            snapshots: dynamic.flag(VIRTUAL_AB),
         })
     }
 }
