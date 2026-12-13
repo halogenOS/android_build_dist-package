@@ -239,7 +239,10 @@ impl fmt::Display for SignedReadError {
                  data of a listed length and SHA-256"
             ),
             Self::PartitionName(source) => {
-                write!(f, "a partition of the payload has an invalid name: {source}")
+                write!(
+                    f,
+                    "a partition of the payload has an invalid name: {source}"
+                )
             }
         }
     }
