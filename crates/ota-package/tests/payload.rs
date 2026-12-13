@@ -11,11 +11,12 @@ use std::str::FromStr;
 use byte_io::{MemorySource, to_len};
 use ota_package::{
     PAYLOAD_ENTRY, PackageError, PayloadImage, PayloadImageSource, SignedPayload, chunk_operations,
-    write_on_threads,
+    snapshot_compression, write_on_threads, write_payload_on_threads,
 };
 use release::{
-    BuildFacts, BuildTime, ChunkOperationKind, OtaCertificate, Package, PackageFacts,
-    PackageSignatures, PartitionName, PropertyValue, Signature,
+    BuildFacts, BuildTime, ChunkOperation, ChunkOperationKind, CowEstimate, OtaCertificate,
+    Package, PackageFacts, PackageSignatures, PartitionName, PropertyValue, Signature,
+    SnapshotCompression, SnapshotCompressionFeatures, SuperGroup, SuperGroupName, SuperPartition,
 };
 use sha256::Sha256Digest;
 use zip::ZipArchive;
@@ -142,4 +143,144 @@ fn refuses_data_that_the_release_does_not_list() {
         write(&package),
         Err(PackageError::OperationData(difference)) if difference.index == 1
     ));
+}
+
+fn dynamic_package(compression: Option<SnapshotCompression>, image_bytes: &[u8]) -> Package {
+    let system = PartitionName::from_str("system").unwrap();
+    let operation = ChunkOperation {
+        kind: ChunkOperationKind::Replace,
+        size: to_len(image_bytes.len()),
+        sha256: Sha256Digest::of(image_bytes),
+    };
+    let mut package = package();
+    package.facts.super_partition = Some(SuperPartition {
+        groups: vec![SuperGroup {
+            name: SuperGroupName::from_str("qti_dynamic_partitions").unwrap(),
+            size: 1024 * 1024,
+            partitions: vec![system.clone()],
+        }],
+        snapshots: true,
+        compression,
+    });
+    package.partitions = BTreeMap::from([(system, vec![operation])]);
+    package
+}
+
+fn write_single_partition(mut package: Package, image_bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let system = PartitionName::from_str("system").unwrap();
+    let make_sources = || {
+        vec![PayloadImageSource {
+            image: PayloadImage {
+                partition: system.clone(),
+                size: to_len(image_bytes.len()),
+                sha256: Sha256Digest::of(image_bytes),
+            },
+            source: Rc::new(MemorySource::new(image_bytes.to_vec())),
+        }]
+    };
+    let mut payload_bytes = Vec::new();
+    let _framing = write_payload_on_threads(
+        &package.facts,
+        &package.partitions,
+        &package.signatures.metadata,
+        &package.signatures.payload,
+        make_sources(),
+        |bytes| payload_bytes.extend_from_slice(bytes),
+    )
+    .unwrap();
+    package.payload_crc32 = crc32fast::hash(&payload_bytes);
+    let mut zip_bytes = Vec::new();
+    write_on_threads(&package, make_sources(), |bytes| {
+        zip_bytes.extend_from_slice(bytes);
+    })
+    .unwrap();
+    (zip_bytes, payload_bytes)
+}
+
+#[test]
+fn non_vabc_dynamic_package_writes_no_vabc_fields() {
+    let image_bytes = vec![0x5a; 4096];
+    let package = dynamic_package(None, &image_bytes);
+    let (zip_bytes, payload_bytes) = write_single_partition(package, &image_bytes);
+
+    let mut archive = ZipArchive::new(Cursor::new(zip_bytes)).unwrap();
+    let mut zip_payload = Vec::new();
+    let _len = archive
+        .by_name(PAYLOAD_ENTRY)
+        .unwrap()
+        .read_to_end(&mut zip_payload)
+        .unwrap();
+    assert_eq!(zip_payload, payload_bytes);
+
+    let signed = SignedPayload::read(&MemorySource::new(payload_bytes)).unwrap();
+    let dynamic = signed.manifest.dynamic_partition_metadata.as_ref().unwrap();
+    assert_eq!(dynamic.snapshot_enabled, Some(true));
+    assert_eq!(dynamic.vabc_enabled, None);
+    assert_eq!(dynamic.vabc_compression_param, None);
+    assert_eq!(dynamic.cow_version, None);
+    assert_eq!(dynamic.vabc_feature_set, None);
+    assert_eq!(dynamic.compression_factor, None);
+    assert_eq!(dynamic.disable_ublk, None);
+    assert_eq!(signed.manifest.partitions[0].estimate_cow_size, None);
+    assert_eq!(signed.manifest.partitions[0].estimate_op_count_max, None);
+    assert_eq!(snapshot_compression(&signed.manifest).unwrap(), None);
+}
+
+#[test]
+fn vabc_dynamic_package_roundtrips_compressed_and_uncompressed_payloads() {
+    let image_bytes = vec![0x3c; 4096];
+    let system = PartitionName::from_str("system").unwrap();
+    let compression = SnapshotCompression {
+        enabled: Some(true),
+        compression_param: Some("gz".to_owned()),
+        cow_version: Some(3),
+        feature_set: Some(SnapshotCompressionFeatures {
+            threaded: Some(true),
+            batch_writes: Some(false),
+        }),
+        compression_factor: Some(4096),
+        disable_ublk: Some(true),
+        partitions: BTreeMap::from([(
+            system,
+            CowEstimate {
+                cow_size: Some(529_040_532),
+                op_count_max: Some(128),
+            },
+        )]),
+    };
+    let package = dynamic_package(Some(compression.clone()), &image_bytes);
+    let (zip_bytes, payload_bytes) = write_single_partition(package, &image_bytes);
+
+    let mut archive = ZipArchive::new(Cursor::new(zip_bytes)).unwrap();
+    let mut zip_payload = Vec::new();
+    let _len = archive
+        .by_name(PAYLOAD_ENTRY)
+        .unwrap()
+        .read_to_end(&mut zip_payload)
+        .unwrap();
+    assert_eq!(zip_payload, payload_bytes);
+
+    let signed = SignedPayload::read(&MemorySource::new(payload_bytes)).unwrap();
+    assert_eq!(
+        snapshot_compression(&signed.manifest).unwrap(),
+        Some(compression)
+    );
+}
+
+#[test]
+fn explicitly_disabled_vabc_roundtrips_verbatim() {
+    let image_bytes = vec![0x11; 4096];
+    let compression = SnapshotCompression {
+        enabled: Some(false),
+        compression_param: Some(String::new()),
+        ..SnapshotCompression::default()
+    };
+    let package = dynamic_package(Some(compression.clone()), &image_bytes);
+    let (_zip_bytes, payload_bytes) = write_single_partition(package, &image_bytes);
+
+    let signed = SignedPayload::read(&MemorySource::new(payload_bytes)).unwrap();
+    assert_eq!(
+        snapshot_compression(&signed.manifest).unwrap(),
+        Some(compression)
+    );
 }

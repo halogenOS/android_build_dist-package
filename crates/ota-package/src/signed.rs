@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: The halogenOS Project
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
+use std::str::FromStr;
 
 use byte_io::{ByteSource, SourceError};
 use prost::Message;
-use release::{ChunkOperation, ChunkOperationKind, Signature};
+use release::{
+    ChunkOperation, ChunkOperationKind, CowEstimate, InvalidText, PartitionName, Signature,
+    SnapshotCompression, SnapshotCompressionFeatures,
+};
 use sha256::Sha256Digest;
 use update_metadata::install_operation::Type;
 use update_metadata::{
@@ -116,6 +121,48 @@ pub fn chunk_operations(update: &PartitionUpdate) -> Result<Vec<ChunkOperation>,
         .collect()
 }
 
+/// The Virtual A/B Compression settings and per-partition COW estimates of `manifest`, none when
+/// `manifest` sets none of them.
+///
+/// # Errors
+///
+/// Fails when a partition with COW estimates has an invalid partition name.
+pub fn snapshot_compression(
+    manifest: &DeltaArchiveManifest,
+) -> Result<Option<SnapshotCompression>, SignedReadError> {
+    let dynamic = manifest.dynamic_partition_metadata.as_ref();
+    let partitions: BTreeMap<PartitionName, CowEstimate> = manifest
+        .partitions
+        .iter()
+        .filter_map(|update| {
+            let estimate = CowEstimate {
+                cow_size: update.estimate_cow_size,
+                op_count_max: update.estimate_op_count_max,
+            };
+            (!estimate.is_empty()).then(|| {
+                PartitionName::from_str(&update.partition_name)
+                    .map(|partition| (partition, estimate))
+                    .map_err(SignedReadError::PartitionName)
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    let compression = SnapshotCompression {
+        enabled: dynamic.and_then(|metadata| metadata.vabc_enabled),
+        compression_param: dynamic.and_then(|metadata| metadata.vabc_compression_param.clone()),
+        cow_version: dynamic.and_then(|metadata| metadata.cow_version),
+        feature_set: dynamic
+            .and_then(|metadata| metadata.vabc_feature_set)
+            .map(|features| SnapshotCompressionFeatures {
+                threaded: features.threaded,
+                batch_writes: features.batch_writes,
+            }),
+        compression_factor: dynamic.and_then(|metadata| metadata.compression_factor),
+        disable_ublk: dynamic.and_then(|metadata| metadata.disable_ublk),
+        partitions,
+    };
+    Ok((!compression.is_empty()).then_some(compression))
+}
+
 /// The only signature of the signature message of `len` bytes at `start` of `payload`.
 fn read_signature(
     payload: &dyn ByteSource,
@@ -165,6 +212,8 @@ pub enum SignedReadError {
         /// The index of the operation in the partition.
         index: usize,
     },
+    /// A partition with COW estimates in the payload does not have a valid partition name.
+    PartitionName(InvalidText),
 }
 
 impl fmt::Display for SignedReadError {
@@ -189,6 +238,9 @@ impl fmt::Display for SignedReadError {
                 "operation {index} of {partition} in the payload does not replace a chunk with \
                  data of a listed length and SHA-256"
             ),
+            Self::PartitionName(source) => {
+                write!(f, "a partition of the payload has an invalid name: {source}")
+            }
         }
     }
 }
@@ -199,6 +251,7 @@ impl Error for SignedReadError {
             Self::Read(source) => Some(source),
             Self::Metadata(source) => Some(source),
             Self::Signatures(source) => Some(source),
+            Self::PartitionName(source) => Some(source),
             Self::CommentMalformed { .. }
             | Self::SignatureCount { .. }
             | Self::NotChunkOperation { .. } => None,

@@ -151,6 +151,12 @@ pub struct PartitionUpdate {
     /// compares so that a downgrade fails.
     #[prost(string, optional, tag = "17")]
     pub version: Option<String>,
+    /// The estimated size of the COW image in bytes, used as a hint by `libsnapshot`.
+    #[prost(uint64, optional, tag = "19")]
+    pub estimate_cow_size: Option<u64>,
+    /// The estimated maximum number of COW operations written by the COW writer.
+    #[prost(uint64, optional, tag = "20")]
+    pub estimate_op_count_max: Option<u64>,
 }
 
 /// A group of dynamic partitions in the super partition.
@@ -167,6 +173,17 @@ pub struct DynamicPartitionGroup {
     pub partition_names: Vec<String>,
 }
 
+/// Knobs that tune Virtual A/B Compression.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct VabcFeatureSet {
+    /// Whether compression runs on multiple threads.
+    #[prost(bool, optional, tag = "1")]
+    pub threaded: Option<bool>,
+    /// Whether writes are batched.
+    #[prost(bool, optional, tag = "2")]
+    pub batch_writes: Option<bool>,
+}
+
 /// The groups of the dynamic partitions that the update writes.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DynamicPartitionMetadata {
@@ -176,6 +193,24 @@ pub struct DynamicPartitionMetadata {
     /// Whether `update_engine` writes dynamic partitions as snapshots.
     #[prost(bool, optional, tag = "2")]
     pub snapshot_enabled: Option<bool>,
+    /// Whether `update_engine` may write snapshots with Virtual A/B Compression.
+    #[prost(bool, optional, tag = "3")]
+    pub vabc_enabled: Option<bool>,
+    /// The compression parameter forwarded to `libsnapshot` for Virtual A/B Compression.
+    #[prost(string, optional, tag = "4")]
+    pub vabc_compression_param: Option<String>,
+    /// The major COW format version used for Virtual A/B Compression.
+    #[prost(uint32, optional, tag = "5")]
+    pub cow_version: Option<u32>,
+    /// Knobs that tune Virtual A/B Compression.
+    #[prost(message, optional, tag = "6")]
+    pub vabc_feature_set: Option<VabcFeatureSet>,
+    /// The maximum number of bytes compressed at once during an update.
+    #[prost(uint64, optional, tag = "7")]
+    pub compression_factor: Option<u64>,
+    /// Whether to disable ublk and use dm-user as the snapshot backend.
+    #[prost(bool, optional, tag = "8")]
+    pub disable_ublk: Option<bool>,
 }
 
 /// An APEX package of the update.
@@ -235,4 +270,77 @@ pub struct DeltaArchiveManifest {
     /// The security patch level of the update, written as YYYY-MM-DD.
     #[prost(string, optional, tag = "18")]
     pub security_patch_level: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use prost::Message;
+
+    use crate::{
+        DeltaArchiveManifest, DynamicPartitionGroup, DynamicPartitionMetadata, PartitionUpdate,
+        VabcFeatureSet,
+    };
+
+    #[test]
+    fn non_vabc_dynamic_partition_metadata_encodes_only_groups_and_snapshot_enabled() {
+        let metadata = DynamicPartitionMetadata {
+            groups: vec![DynamicPartitionGroup {
+                name: "main".to_owned(),
+                size: Some(4096),
+                partition_names: vec!["system".to_owned()],
+            }],
+            snapshot_enabled: Some(true),
+            ..DynamicPartitionMetadata::default()
+        };
+        let encoded = metadata.encode_to_vec();
+        let expected_group = metadata.groups[0].encode_to_vec();
+        let mut expected = vec![0x0a, u8::try_from(expected_group.len()).unwrap()];
+        expected.extend_from_slice(&expected_group);
+        expected.extend_from_slice(&[0x10, 0x01]);
+        assert_eq!(encoded, expected);
+        assert_eq!(
+            DynamicPartitionMetadata::decode(encoded.as_slice()).unwrap(),
+            metadata
+        );
+    }
+
+    #[test]
+    fn vabc_manifest_fields_roundtrip_with_proto_tags() {
+        let manifest = DeltaArchiveManifest {
+            partitions: vec![
+                PartitionUpdate {
+                    partition_name: "boot".to_owned(),
+                    ..PartitionUpdate::default()
+                },
+                PartitionUpdate {
+                    partition_name: "system".to_owned(),
+                    estimate_cow_size: Some(529_040_532),
+                    estimate_op_count_max: Some(4096),
+                    ..PartitionUpdate::default()
+                },
+            ],
+            dynamic_partition_metadata: Some(DynamicPartitionMetadata {
+                groups: vec![DynamicPartitionGroup {
+                    name: "qti_dynamic_partitions".to_owned(),
+                    size: Some(7_512_998_464),
+                    partition_names: vec!["system".to_owned()],
+                }],
+                snapshot_enabled: Some(true),
+                vabc_enabled: Some(true),
+                vabc_compression_param: Some("gz".to_owned()),
+                cow_version: Some(3),
+                vabc_feature_set: Some(VabcFeatureSet {
+                    threaded: Some(true),
+                    batch_writes: Some(false),
+                }),
+                compression_factor: Some(4096),
+                disable_ublk: Some(true),
+            }),
+            ..DeltaArchiveManifest::default()
+        };
+
+        let encoded = manifest.encode_to_vec();
+        let decoded = DeltaArchiveManifest::decode(encoded.as_slice()).unwrap();
+        assert_eq!(decoded, manifest);
+    }
 }

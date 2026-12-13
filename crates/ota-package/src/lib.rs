@@ -32,4 +32,6 @@ pub use payload::{
     PayloadImageSource, PayloadOperations,
 };
 pub use payload_file::write_payload_on_threads;
-pub use signed::{SignedPayload, SignedReadError, chunk_operations, comment_signature};
+pub use signed::{
+    SignedPayload, SignedReadError, chunk_operations, comment_signature, snapshot_compression,
+};

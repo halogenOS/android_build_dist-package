@@ -7,8 +7,10 @@ use std::rc::Rc;
 use std::str::FromStr;
 
 use byte_io::{ByteSource, SliceSource, SourceError};
-use ota_package::{CERTIFICATE_ENTRY, SignedPayload, SignedReadError, chunk_operations};
-use release::{InvalidText, OtaCertificate, Signature};
+use ota_package::{
+    CERTIFICATE_ENTRY, SignedPayload, SignedReadError, chunk_operations, snapshot_compression,
+};
+use release::{InvalidText, OtaCertificate, Signature, SnapshotCompression};
 use sha256::Sha256Digest;
 use stock_package::{PackageArchive, PackageArchiveError, PayloadEntry};
 
@@ -50,6 +52,7 @@ pub(crate) struct PackagePayload {
     pub(crate) bytes: SliceSource,
     pub(crate) crc32: u32,
     pub(crate) partitions: Vec<SignedPartition>,
+    pub(crate) snapshot_compression: Option<SnapshotCompression>,
     pub(crate) metadata_signature: Signature,
     pub(crate) payload_signature: Signature,
 }
@@ -67,6 +70,8 @@ pub(crate) fn read_signed_payload(
         metadata_signature,
         payload_signature,
     } = SignedPayload::read(&bytes).map_err(OtaPackageReadError::Signatures)?;
+    let snapshot_compression =
+        snapshot_compression(&manifest).map_err(OtaPackageReadError::Signatures)?;
     let partitions = manifest
         .partitions
         .into_iter()
@@ -87,6 +92,7 @@ pub(crate) fn read_signed_payload(
         bytes,
         crc32,
         partitions,
+        snapshot_compression,
         metadata_signature,
         payload_signature,
     })

@@ -14,7 +14,7 @@ use update_metadata::signatures::Signature;
 use update_metadata::{
     ApexMetadata, DeltaArchiveManifest, DynamicPartitionGroup, DynamicPartitionMetadata, Extent,
     FULL_PAYLOAD_MINOR_VERSION, InstallOperation, PartitionInfo, PartitionUpdate, PayloadHeader,
-    ReplaceKind, Signatures,
+    ReplaceKind, Signatures, VabcFeatureSet,
 };
 
 use crate::operation::operation_data;
@@ -384,6 +384,11 @@ fn partition_update(
             Some(install)
         })
         .collect();
+    let cow = facts
+        .super_partition
+        .as_ref()
+        .and_then(|super_partition| super_partition.compression.as_ref())
+        .and_then(|compression| compression.partitions.get(name));
     PartitionUpdate {
         partition_name: name.as_str().to_owned(),
         new_partition_info: Some(PartitionInfo {
@@ -395,6 +400,8 @@ fn partition_update(
             .partition_builds
             .get(name)
             .map(|build| build.timestamp.seconds().to_string()),
+        estimate_cow_size: cow.and_then(|estimate| estimate.cow_size),
+        estimate_op_count_max: cow.and_then(|estimate| estimate.op_count_max),
         ..facts
             .postinstall
             .get(name)
@@ -430,8 +437,21 @@ fn dynamic_partition_metadata(super_partition: &SuperPartition) -> DynamicPartit
                 .collect(),
         })
         .collect();
+    let compression = super_partition.compression.as_ref();
     DynamicPartitionMetadata {
         groups,
         snapshot_enabled: Some(super_partition.snapshots),
+        vabc_enabled: compression.and_then(|compression| compression.enabled),
+        vabc_compression_param: compression
+            .and_then(|compression| compression.compression_param.clone()),
+        cow_version: compression.and_then(|compression| compression.cow_version),
+        vabc_feature_set: compression
+            .and_then(|compression| compression.feature_set)
+            .map(|features| VabcFeatureSet {
+                threaded: features.threaded,
+                batch_writes: features.batch_writes,
+            }),
+        compression_factor: compression.and_then(|compression| compression.compression_factor),
+        disable_ublk: compression.and_then(|compression| compression.disable_ublk),
     }
 }

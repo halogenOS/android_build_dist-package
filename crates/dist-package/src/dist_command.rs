@@ -12,7 +12,7 @@ use image_build::{FileToFill, ImageBuildError, build_image, mask_unfree_data};
 use ota_package::{PayloadImage, PayloadImageSource};
 use release::{
     BuiltImage, FormatVersion, Image, Package, PackageFacts, PartitionName, Release, ReleaseFile,
-    ReleaseParts, SourceBlob, Step, WrittenImage,
+    ReleaseParts, SourceBlob, Step, SuperPartition, WrittenImage,
 };
 use sha256::Sha256Digest;
 
@@ -66,9 +66,17 @@ pub(crate) fn write_dist_package(args: &DistArgs) -> Result<PathBuf, CommandErro
     )?;
     let install = install_steps(&target, super_empty.as_ref());
 
+    let super_partition =
+        target
+            .super_partition()
+            .cloned()
+            .map(|super_partition| SuperPartition {
+                compression: signed_package.snapshot_compression.clone(),
+                ..super_partition
+            });
     let facts = PackageFacts {
         build: target.build.clone(),
-        super_partition: target.super_partition().cloned(),
+        super_partition,
         ota_certificate: signed_package.certificate.clone(),
         apex_info: signed_package.apex_info.clone(),
         care_map: signed_package.care_map.clone(),

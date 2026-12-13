@@ -270,6 +270,83 @@ pub struct SuperPartition {
     pub groups: Vec<SuperGroup>,
     /// Whether `update_engine` writes the dynamic partitions as snapshots.
     pub snapshots: bool,
+    /// The Virtual A/B Compression parameters and per-partition COW estimates of the payload, none
+    /// when the payload sets none of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression: Option<SnapshotCompression>,
+}
+
+/// The Virtual A/B Compression settings and per-partition COW estimates of a super partition.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotCompression {
+    /// Whether `update_engine` may write snapshots with Virtual A/B Compression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// The compression parameter forwarded to `libsnapshot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression_param: Option<String>,
+    /// The major COW format version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cow_version: Option<u32>,
+    /// Knobs that tune Virtual A/B Compression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature_set: Option<SnapshotCompressionFeatures>,
+    /// The maximum number of bytes compressed at once during an update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression_factor: Option<u64>,
+    /// Whether to disable ublk and use dm-user as the snapshot backend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disable_ublk: Option<bool>,
+    /// Per-partition COW size and operation count estimates for dynamic partitions.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub partitions: BTreeMap<PartitionName, CowEstimate>,
+}
+
+impl SnapshotCompression {
+    /// Whether none of the Virtual A/B Compression fields or per-partition COW estimates are set.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.enabled.is_none()
+            && self.compression_param.is_none()
+            && self.cow_version.is_none()
+            && self.feature_set.is_none()
+            && self.compression_factor.is_none()
+            && self.disable_ublk.is_none()
+            && self.partitions.is_empty()
+    }
+}
+
+/// Knobs that tune Virtual A/B Compression in a payload manifest.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotCompressionFeatures {
+    /// Whether compression runs on multiple threads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threaded: Option<bool>,
+    /// Whether writes are batched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_writes: Option<bool>,
+}
+
+/// The COW size and operation count estimates of one dynamic partition in a payload manifest.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CowEstimate {
+    /// Estimated size of the COW image in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cow_size: Option<u64>,
+    /// Estimated maximum number of COW operations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub op_count_max: Option<u64>,
+}
+
+impl CowEstimate {
+    /// Whether neither estimate is set.
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.cow_size.is_none() && self.op_count_max.is_none()
+    }
 }
 
 impl SuperPartition {

@@ -8,8 +8,8 @@ use serde_json::json;
 
 use super::*;
 use crate::{
-    ApkSignature, Base64Bytes, DeltaPiece, DeltaPieces, RepositoryPath, Signature, SuperGroup,
-    SuperGroupName, SuperPartition,
+    ApkSignature, Base64Bytes, CowEstimate, DeltaPiece, DeltaPieces, RepositoryPath, Signature,
+    SnapshotCompression, SnapshotCompressionFeatures, SuperGroup, SuperGroupName, SuperPartition,
 };
 
 const STOCK_SIZE: u64 = 100;
@@ -419,6 +419,7 @@ fn flashing_the_other_slot_of_a_logical_partition_is_refused() {
             partitions: vec![vendor()],
         }],
         snapshots: false,
+        compression: None,
     });
     let refused = Release::new(parts).err();
     assert!(
@@ -443,4 +444,112 @@ fn a_flash_of_the_current_slot_is_written_without_a_slot() {
     let written = json!({"step": "flash", "partition": "vendor", "logical": false});
     assert_eq!(serde_json::to_value(&step).unwrap(), written);
     assert_eq!(serde_json::from_value::<Step>(written).unwrap(), step);
+}
+
+#[test]
+fn non_vabc_super_partition_keeps_legacy_json_shape() {
+    let super_partition = SuperPartition {
+        groups: vec![SuperGroup {
+            name: SuperGroupName::from_str("main").unwrap(),
+            size: 8192,
+            partitions: vec![vendor()],
+        }],
+        snapshots: true,
+        compression: None,
+    };
+    let legacy = json!({
+        "groups": [{"name": "main", "size": 8192, "partitions": ["vendor"]}],
+        "snapshots": true,
+    });
+    assert_eq!(serde_json::to_value(&super_partition).unwrap(), legacy);
+    assert_eq!(
+        serde_json::from_value::<SuperPartition>(legacy).unwrap(),
+        super_partition
+    );
+}
+
+#[test]
+fn vabc_super_partition_roundtrips_json_for_v2_v3_and_disabled() {
+    let v2 = SuperPartition {
+        groups: vec![SuperGroup {
+            name: SuperGroupName::from_str("qti_dynamic_partitions").unwrap(),
+            size: 7_512_998_464,
+            partitions: vec![vendor()],
+        }],
+        snapshots: true,
+        compression: Some(SnapshotCompression {
+            enabled: Some(true),
+            compression_param: Some("gz".to_owned()),
+            cow_version: Some(2),
+            feature_set: None,
+            compression_factor: Some(4096),
+            disable_ublk: Some(true),
+            partitions: BTreeMap::from([(
+                vendor(),
+                CowEstimate {
+                    cow_size: Some(593_939_936),
+                    op_count_max: None,
+                },
+            )]),
+        }),
+    };
+    let v2_json = json!({
+        "groups": [{"name": "qti_dynamic_partitions", "size": 7_512_998_464_u64, "partitions": ["vendor"]}],
+        "snapshots": true,
+        "compression": {
+            "enabled": true,
+            "compression_param": "gz",
+            "cow_version": 2,
+            "compression_factor": 4096,
+            "disable_ublk": true,
+            "partitions": {
+                "vendor": {"cow_size": 593_939_936},
+            },
+        },
+    });
+    assert_eq!(serde_json::to_value(&v2).unwrap(), v2_json);
+    assert_eq!(serde_json::from_value::<SuperPartition>(v2_json).unwrap(), v2);
+
+    let v3 = SuperPartition {
+        compression: Some(SnapshotCompression {
+            enabled: Some(true),
+            compression_param: Some("zstd,3".to_owned()),
+            cow_version: Some(3),
+            feature_set: Some(SnapshotCompressionFeatures {
+                threaded: Some(true),
+                batch_writes: Some(false),
+            }),
+            compression_factor: Some(65_536),
+            disable_ublk: None,
+            partitions: BTreeMap::from([(
+                vendor(),
+                CowEstimate {
+                    cow_size: Some(400_000_000),
+                    op_count_max: Some(128),
+                },
+            )]),
+        }),
+        ..v2.clone()
+    };
+    let v3_roundtrip: SuperPartition =
+        serde_json::from_str(&serde_json::to_string(&v3).unwrap()).unwrap();
+    assert_eq!(v3_roundtrip, v3);
+
+    let disabled = SuperPartition {
+        compression: Some(SnapshotCompression {
+            enabled: Some(false),
+            compression_param: Some(String::new()),
+            ..SnapshotCompression::default()
+        }),
+        ..v2
+    };
+    let disabled_json = serde_json::to_value(&disabled).unwrap();
+    assert_eq!(
+        disabled_json["compression"],
+        json!({"enabled": false, "compression_param": ""})
+    );
+    assert_eq!(
+        serde_json::from_value::<SuperPartition>(disabled_json).unwrap(),
+        disabled
+    );
 }

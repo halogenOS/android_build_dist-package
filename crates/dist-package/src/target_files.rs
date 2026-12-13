@@ -167,6 +167,7 @@ impl SuperLayout {
             super_partition: SuperPartition {
                 groups,
                 snapshots: dynamic.flag(VIRTUAL_AB),
+                compression: None,
             },
         })
     }

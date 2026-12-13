@@ -42,9 +42,9 @@ pub use lfs::{
 };
 pub use ota_certificate::OtaCertificate;
 pub use package::{
-    BuildFacts, BuildTime, BuildTimeError, ChunkOperation, ChunkOperationKind, Package,
-    PackageFacts, PackageSignatures, PartitionBuild, Postinstall, SuperGroup, SuperPartition,
-    UncompressedPayload,
+    BuildFacts, BuildTime, BuildTimeError, ChunkOperation, ChunkOperationKind, CowEstimate,
+    Package, PackageFacts, PackageSignatures, PartitionBuild, Postinstall, SnapshotCompression,
+    SnapshotCompressionFeatures, SuperGroup, SuperPartition, UncompressedPayload,
 };
 pub use patch_level::PatchLevel;
 pub use publication::{BuildKind, ReleaseTag, title_device};
